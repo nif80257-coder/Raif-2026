@@ -1,0 +1,278 @@
+# CINEMAX Code Audit
+
+Generated 2026-11-28. Scope: 4 Swift files (~22 000 lines) in `iosApp/Sources`, the Kotlin engine behind them (`composeApp/src`, ~7 000 lines), and the three GitHub workflows. `ips/`, `skills/`, `.claude/` and `docs/` are documentation and reports and were not audited as code.
+
+Findings cite `path:line` so they can be opened directly. Items marked **Fixed in build 293** were changed in this pass; the rest are open. No Kotlin file was changed while auditing.
+
+---
+
+## 1. Executive summary
+
+1. **[High] Bridge continuations could be resumed twice** — `iosApp/Sources/CinemaSwiftUI.swift:599` — a Kotlin callback that reports both a result and an error traps the app. Fixed in build 293.
+2. **[High] No `PrivacyInfo.xcprivacy`** — the app uses UserDefaults and file timestamps, both required-reason APIs; App Store Connect now asks for the manifest. Open.
+3. **[High] No Swift test target** and no CI run of the app's own tests — `.github/workflows/ios-tests.yml:26` runs only Kotlin tests. Open.
+4. **[High] A sort comparator that is not transitive** — `iosApp/Sources/CinemaSwiftUI.swift:8200` (**Fixed**) — Swift treats it as undefined behaviour and can reorder or trap.
+5. **[High] A dictionary built from possibly duplicate keys traps** — `iosApp/Sources/CinemaSwiftUI.swift` `AddonsSettings.runCheck` (**Fixed**).
+6. **[Medium] The whole interface is one 20 688-line file** — `iosApp/Sources/CinemaSwiftUI.swift:1` — every change recompiles it whole. Open.
+7. **[Medium] Arabic counts use one plural form** — «٣ ملفًا» should read «٣ ملفات». Open, ~15 strings.
+8. **[Medium] The TMDB key lives in UserDefaults, not the Keychain** — `composeApp/src/commonMain/kotlin/com/cinemax/app/nuvio/NuvioProviderStore.kt:7`. Open.
+9. **[Medium] libmpv state is polled twice** (250 ms from Kotlin, 500 ms from Swift) instead of draining the event queue. Open.
+10. **[Medium] Player controls are duplicated** between the two players — `iosApp/Sources/CinemaSwiftUI.swift:3067` and `:5088`. Open.
+
+---
+
+## 2. Quick wins (≤30 min each)
+
+- **Add `PrivacyInfo.xcprivacy`** with `NSPrivacyAccessedAPICategoryUserDefaults` (reason `CA92.1`) — the app writes UserDefaults in ~40 places.
+- **Replace the film-name separator ` — ` in download titles** (`DownloadsView`, `DownloadManager`) with a hyphen that survives file systems without odd glyphs.
+- **Give the remaining icon-only buttons a label** (`DownloadsView` sort/limit menus now labelled; the reply/refresh icons in `SourceHealthScreen` are not).
+- **`CinemaxPrefs.posterMinWidth`** is read inside `SearchView.columns` on every pass — hoist it.
+
+---
+
+## 3. Concurrency
+
+### 3.1 Bridge continuations answered twice
+- **Location:** `iosApp/Sources/CinemaSwiftUI.swift:599` (class `CinemaAPI`, 35 call sites)
+- **What:** every wrapper resumes a `CheckedContinuation` from `onDone` and from `onError`; the Kotlin side may call both for one request.
+- **Why:** a double resume is a hard crash in Swift, not a warning.
+- **Action:** a one-shot guard per call. **Fixed in build 293** with `CinemaOnce`.
+- **Severity:** High
+
+### 3.2 Shared mutable dictionaries without a lock
+- **Location:** `iosApp/Sources/CinemaSwiftUI.swift:1518` (`StreamProber.cache`), `:743` (`CinemaAPI.streamCache`)
+- **What:** written from a probe or a fetch while another screen reads them.
+- **Why:** a data race in Swift 5 is silent, and the dictionary can be corrupted.
+- **Action:** guard with `NSLock`. **Fixed in build 293.**
+- **Severity:** Medium
+
+### 3.3 Unbounded detached tasks for poster prefetch
+- **Location:** `iosApp/Sources/CinemaSwiftUI.swift` (`HomeModel.prefetchPosters`)
+- **What:** each load starts a new `Task.detached` walking 18 URLs, with no cap and no cancellation.
+- **Why:** rapid refreshes stack prefetches on top of each other.
+- **Action:** keep one task and cancel the previous one.
+- **Severity:** Medium
+
+### 3.4 `checkAddons` could wait forever
+- **Location:** `iosApp/Sources/CinemaSwiftUI.swift:1128`
+- **What:** the continuation had no deadline.
+- **Why:** a bridge that never answers left the screen saying «جارٍ الفحص…» for the session.
+- **Action:** 45 s deadline. **Fixed in build 293.**
+- **Severity:** Medium
+
+---
+
+## 4. API modernity
+
+### 4.1 Swift warnings
+- **Location:** whole target
+- **What:** a full `xcodebuild` with touched sources reports **zero** Swift warnings and zero errors (verified in this pass, Debug and Release).
+- **Why:** a warning-free build is the ground truth for "current API" in Swift 5 mode.
+- **Action:** keep it at zero.
+- **Severity:** Low (informational)
+
+### 4.2 `UIScreen.main` eliminated
+- **Location:** `iosApp/Sources/CinemaSwiftUI.swift:94` (`CinemaWindow`)
+- **What:** every use now reads the window's own screen.
+- **Why:** the deprecated API assumes a single display and is wrong on iPad, Stage Manager and iPhone Duo.
+- **Action:** none. **Fixed earlier, verified here.**
+- **Severity:** Low
+
+---
+
+## 5. Bugs / logic errors
+
+### 5.1 Non-transitive sort comparator
+- **Location:** `iosApp/Sources/CinemaSwiftUI.swift` (`rankedStreams`)
+- **What:** speeds compared with a 0.05 tolerance and a score fallback.
+- **Why:** not a strict weak ordering; Swift documents the result as undefined (misorder, possible trap).
+- **Action:** compare quantised buckets. **Fixed in build 293.**
+- **Severity:** High
+
+### 5.2 `Dictionary(uniqueKeysWithValues:)` on addon URLs
+- **Location:** `iosApp/Sources/CinemaSwiftUI.swift` (`AddonsSettings.runCheck`)
+- **What:** two addons with the same manifest URL killed the app on «فحص الإضافات».
+- **Action:** `uniquingKeysWith`. **Fixed.**
+- **Severity:** High
+
+### 5.3 A reused card kept the previous poster
+- **Location:** `iosApp/Sources/CinemaSwiftUI.swift` (`RemoteImage`)
+- **What:** `url == nil` returned without clearing the image.
+- **Action:** clear on nil. **Fixed.**
+- **Severity:** Medium
+
+### 5.4 Downloaded films saved no progress
+- **Location:** `iosApp/Sources/CinemaSwiftUI.swift:20331` (`DownloadsView`)
+- **What:** the player was opened without `item`, and `saveProgress` is guarded on `item`.
+- **Action:** pass `item` and `type`. **Fixed.**
+- **Severity:** Medium
+
+### 5.5 A subtitle outlived its file
+- **Location:** `iosApp/Sources/CinemaSwiftUI.swift:3067` (`PlayerScreen`)
+- **What:** `externalSubtitle` survived a source switch, so the panel named a subtitle the new file never loaded.
+- **Action:** reset it with the rest of the file state. **Fixed in build 293.**
+- **Severity:** Medium
+
+### 5.6 Deleting a download left its subtitle
+- **Location:** `iosApp/Sources/CinemaSwiftUI.swift:19679` (`DownloadManager`)
+- **What:** `remove` deleted the film and the parts, not the `.srt`.
+- **Action:** delete `subtitlePath` too. **Fixed.**
+- **Severity:** Low
+
+### 5.7 Half-typed queries were stored as search history
+- **Location:** `iosApp/Sources/CinemaSwiftUI.swift` (`SearchView.onChange`)
+- **What:** «م», «مت», «متر» each entered the recent list.
+- **Action:** remember on submit only. **Fixed in build 293.**
+- **Severity:** Low
+
+### 5.8 Engine choice by file extension
+- **Location:** `iosApp/Sources/CinemaSwiftUI.swift:18590` (`CinemaxPrefs.systemReadable`)
+- **What:** a link with no `.mp4`/`.m3u8` extension (many live hosts) goes to libmpv even when AVPlayer would read it, so no Picture in Picture.
+- **Action:** also accept a `Content-Type` sniff once the header is known, or let the viewer force the engine (already possible in settings).
+- **Severity:** Medium
+
+---
+
+## 6. Security
+
+### 6.1 No privacy manifest
+- **Location:** repository root (absent)
+- **What:** no `PrivacyInfo.xcprivacy`; the app uses UserDefaults and file timestamps.
+- **Why:** App Store submissions are rejected until the required-reason APIs are declared.
+- **Action:** add the manifest with `NSPrivacyAccessedAPICategoryUserDefaults` (`CA92.1`) and `NSPrivacyAccessedAPICategoryFileTimestamp` (`C617.1`).
+- **Severity:** High
+
+### 6.2 Clear-text HTTP allowed globally
+- **Location:** `iosApp/Sources/Info.plist:65`
+- **What:** `NSAllowsArbitraryLoads` is on for every host.
+- **Why:** a large share of the free Arabic links are http only, so this is a deliberate product trade; it is also the widest possible exception.
+- **Action:** keep it, but say so in the App Store privacy notes, or narrow it to the addon hosts once a host list is stable.
+- **Severity:** Medium
+
+### 6.3 TMDB key in preferences, not the Keychain
+- **Location:** `composeApp/src/commonMain/kotlin/com/cinemax/app/nuvio/NuvioProviderStore.kt:7`, `composeApp/src/iosMain/kotlin/com/cinemax/app/AppleBridge.kt:150`
+- **What:** the key is written through `com.russhwolf.settings` (NSUserDefaults on iOS).
+- **Why:** a credential in a plist is readable from a backup; the App Lock protects the interface, not the store.
+- **Action:** move it to the Keychain when the key becomes a paid or personal one.
+- **Severity:** Low
+
+---
+
+## 7. Performance
+
+### 7.1 Search ranking scored per comparison
+- **Location:** `iosApp/Sources/CinemaSwiftUI.swift` (`SearchView.ranked`)
+- **What:** the comparator folded the query and both names for every pair.
+- **Action:** score once per item. **Fixed in build 293.**
+- **Severity:** Medium
+
+### 7.2 Dead poster hosts re-requested on every scroll
+- **Location:** `iosApp/Sources/CinemaSwiftUI.swift` (`CinemaImageStore`)
+- **What:** a failed poster was never remembered.
+- **Action:** a five-minute negative cache. **Fixed in build 293.**
+- **Severity:** Medium
+
+### 7.3 Source probing pulled megabytes per page
+- **Location:** `iosApp/Sources/CinemaSwiftUI.swift` (`StreamProber.speed`)
+- **What:** 512 KB × up to 8 links for one detail page.
+- **Action:** 128 KB. **Fixed in build 293.**
+- **Severity:** Medium
+
+### 7.4 libmpv polled instead of observed
+- **Location:** `iosApp/Sources/MPVPlayer.swift:13`, `composeApp/src/iosMain/kotlin/com/cinemax/app/AppleBridge.kt`
+- **What:** Kotlin polls every 250 ms and the Swift screen every 500 ms; the mpv event queue is drained inside those calls.
+- **Why:** two timers for one player, and property reads on the main thread.
+- **Action:** one wakeup callback that pushes state, as the MPVKit demo does.
+- **Severity:** Medium
+
+---
+
+## 8. SwiftUI / UI
+
+### 8.1 Arabic plural forms
+- **Location:** `DownloadsView`, `SearchView`, `SourceHealthScreen`, `SourcesHubScreen`
+- **What:** one form for every count: «١ ملفًا», «٢ ملفًا», «٣ ملفًا».
+- **Why:** Arabic has four forms (one, two, 3–10, 11+); this is the app's own language.
+- **Action:** one helper used by every count line.
+- **Severity:** Medium
+
+### 8.2 The two players duplicate their control layer
+- **Location:** `iosApp/Sources/CinemaSwiftUI.swift:3067` and `:5088`
+- **What:** top row, transport row, timeline row and the sheet wiring exist twice with small differences.
+- **Action:** one shared control view parameterised by engine.
+- **Severity:** Medium
+
+### 8.3 Preferences read inside view bodies
+- **Location:** `iosApp/Sources/CinemaSwiftUI.swift:18358` (`CinemaxPrefs`) and its call sites in `columns`, `PosterCard`, `HypeRow`
+- **What:** `UserDefaults` is read during layout for widths and limits.
+- **Action:** read once per screen into `@State`.
+- **Severity:** Low
+
+### 8.4 Icon-only buttons without a label
+- **Location:** `SourceHealthScreen`, `SourcesHubScreen`, `DownloadsView` (partly fixed)
+- **What:** several icon buttons carry no accessibility label.
+- **Action:** label every icon-only control.
+- **Severity:** Medium
+
+---
+
+## 9. Dead code / duplication / refactor
+
+### 9.1 Four copies of the time formatter
+- **Locations:** `CinemaSwiftUI.swift` — `CinemaScrubber`, `PlayerScreen`, `SystemPlayerScreen`, `PlayerOptionsPanel` (was 4 sites)
+- **Action:** one `CinemaClock.text(_:)`. **Fixed in build 293** (`iosApp/Sources/CinemaSwiftUI.swift:81`).
+- **Severity:** Medium
+
+### 9.2 Oversized files
+- **`iosApp/Sources/CinemaSwiftUI.swift` — 20 688 lines.** Split by feature: theme/primitives, bridge, home, detail, player, downloads, settings.
+- **`composeApp/src/iosMain/kotlin/com/cinemax/app/AppleBridge.kt` — 1 906 lines.** Split by domain (library, addons, nuvio, diagnostics).
+- **`iosApp/Sources/MPVPlayer.swift` — 1 226 lines.** The mpv controller, the HLS parser, the racer and the expiry reader are four concerns in one file.
+- **Severity:** Medium
+
+### 9.3 No Swift test target
+- **Location:** `iosApp/CINEMAX.xcodeproj/project.pbxproj`
+- **What:** every Swift type is untested; the only tests in the repository are Kotlin.
+- **Why:** the fixes in this audit (one-shot guards, sort order, Arabic folds) are exactly the code unit tests would pin down.
+- **Action:** add a test target to the project (a project-file change, not done here), then move pure logic out of views so it can be tested.
+- **Severity:** High
+
+### 9.4 TODOs / FIXMEs
+- `iosApp/Sources` — none (verified by search).
+- **Severity:** Low
+
+---
+
+## 10. Cross-cutting recommendations
+
+1. **Move logic out of the views.** The audit's real bugs (5.1, 5.7, 7.1) all lived inside view bodies. Extracting pure functions to small types would make them testable and the views short.
+2. **One player, two engines.** The player surface (controls, gestures, HUD, next-episode card) should be shared, with the engine as a parameter. This removes §8.2 and most of the duplicated state.
+3. **Declare what the app touches.** A privacy manifest and a short security note about clear-text sources protect the submission in §6.1 and §6.2.
+4. **Answer every bridge call once.** The pattern is in `CinemaOnce` now; keep it for every new Kotlin method.
+
+---
+
+## 11. What was NOT audited
+
+- Kotlin engine logic beyond its Swift-facing surface (`composeApp/src/commonMain`, ~5 000 lines) — read only where a Swift finding depended on it (`NuvioProviderStore`, `AppleBridge`).
+- `nuvio-compat.js` (538 lines, the addon compatibility layer).
+- Build settings, scheme configuration and the Xcode project file beyond what the build reported.
+- MPVKit, FFmpeg and MoltenVK internals (binary Swift packages).
+- Runtime behaviour on a device: video rendering, Picture in Picture, downloads over the network, offline playback. Nothing in this audit was executed on hardware.
+- App Store metadata, screenshots, wording and pricing.
+- StoreKit, CloudKit and WidgetKit — the app uses none of them today.
+
+---
+
+## 12. Verification
+
+Every High finding above was opened and read at the cited lines before it was written here.
+
+- **§3.1** — open `iosApp/Sources/CinemaSwiftUI.swift` at `599`; the 35 wrappers below it now hold `let once = CinemaOnce()`.
+- **§5.1** — open the same file at `rankedStreams`; the comparator uses `speedBucket(_:)`.
+- **§5.2** — open `AddonsSettings.runCheck`; the dictionary is built with `uniquingKeysWith`.
+- **§5.5** — open `PlayerScreen.playNextSource`; `externalSubtitle = nil` sits with the other resets.
+- **§6.1** — `ls` the repository root: there is no `PrivacyInfo.xcprivacy`.
+- **§9.1** — open `iosApp/Sources/CinemaSwiftUI.swift:81`; `CinemaClock` is the only formatter left, and the four call sites delegate to it.
+- **§4.1** — `xcodebuild -scheme CINEMAX -configuration Debug build 2>&1 | grep -E "warning:|error:"` returns nothing for Swift sources.
+
+If any finding does not reproduce at its line, the line has moved: search for the symbol named in the entry.

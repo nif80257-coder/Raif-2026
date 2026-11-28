@@ -76,6 +76,21 @@ enum SubtitlePalette {
     }
 }
 
+/// One place that turns seconds into «12:34» or «1:02:03». Four screens kept
+/// their own copy of this, so a change to the shape had to be made four times.
+enum CinemaClock {
+    static func text(_ seconds: Double) -> String {
+        let total = Int(max(0, seconds).rounded())
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let rest = total % 60
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, minutes, rest)
+        }
+        return String(format: "%d:%02d", minutes, rest)
+    }
+}
+
 /// The screen the app is really drawn on. `UIScreen.main` is deprecated from
 /// iOS 26 and assumes a single display, while an app on iPad, Stage Manager or
 /// a foldable has more than one; the window's own screen is the one to ask.
@@ -3001,12 +3016,7 @@ struct CinemaScrubber: View {
     }
 
     static func clock(_ seconds: Double) -> String {
-        let total = Int(max(0, seconds.rounded()))
-        let hours = total / 3600
-        let minutes = (total % 3600) / 60
-        let rest = total % 60
-        if hours > 0 { return String(format: "%d:%02d:%02d", hours, minutes, rest) }
-        return String(format: "%d:%02d", minutes, rest)
+        CinemaClock.text(seconds)
     }
 }
 
@@ -4960,13 +4970,7 @@ struct PlayerScreen: View {
     }
 
     private func clock(_ seconds: Double) -> String {
-        let total = Int(seconds.rounded())
-        let hours = total / 3600
-        let minutes = (total % 3600) / 60
-        let secs = total % 60
-        return hours > 0
-            ? String(format: "%d:%02d:%02d", hours, minutes, secs)
-            : String(format: "%d:%02d", minutes, secs)
+        CinemaClock.text(seconds)
     }
 }
 
@@ -5540,13 +5544,7 @@ struct SystemPlayerScreen: View {
 
     /// A time as a viewer reads it, for the timeline in the system player.
     private func clockLabel(_ seconds: Double) -> String {
-        let total = Int(max(0, seconds).rounded())
-        let hours = total / 3600
-        let minutes = (total % 3600) / 60
-        let secs = total % 60
-        return hours > 0
-            ? String(format: "%d:%02d:%02d", hours, minutes, secs)
-            : String(format: "%d:%02d", minutes, secs)
+        CinemaClock.text(seconds)
     }
 
     /// Points the screen at one episode and plays it from the start, whether it is
@@ -6619,13 +6617,7 @@ struct PlayerOptionsPanel: View {
 
     /// The time left on the sleep timer, as m:ss or h:mm:ss.
     private var remainingClock: String {
-        let total = max(0, sleepRemaining)
-        let hours = total / 3600
-        let minutes = (total % 3600) / 60
-        let secs = total % 60
-        return hours > 0
-            ? String(format: "%d:%02d:%02d", hours, minutes, secs)
-            : String(format: "%d:%02d", minutes, secs)
+        CinemaClock.text(Double(max(0, sleepRemaining)))
     }
 
     private func label(_ text: String) -> some View {
