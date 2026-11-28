@@ -4,6 +4,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.uikit.OnFocusBehavior
 import androidx.compose.ui.window.ComposeUIViewController
+import com.nuvio.app.core.log.installUnifiedLogWriter
 import com.nuvio.app.core.ui.LocalFold
 import com.nuvio.app.core.ui.LocalVerticalBarPadding
 import com.nuvio.app.core.ui.NativeProfileSwitcherController
@@ -31,6 +32,7 @@ fun MainViewController(
     appGateController: AppGateController,
     verticalBar: VerticalBar,
 ): UIViewController {
+    installUnifiedLogWriter()
     val initialTab = AppScreenTab.fromName(initialTabName)
     return nuvioComposeViewController(verticalBar) {
         App(
