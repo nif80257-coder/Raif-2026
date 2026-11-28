@@ -4604,6 +4604,9 @@ struct PlayerScreen: View {
             appliedInitial = false
             triedSystemEngine = false
             libmpvUnusable = false
+            // The next episode has its own subtitle: the one chosen for the
+            // episode before stayed named in the panel while nothing was loaded.
+            externalSubtitle = nil
             startTicker()
             applyRememberedSpeed()
         }
@@ -4854,6 +4857,9 @@ struct PlayerScreen: View {
         appliedInitial = false
         triedSystemEngine = false
         libmpvUnusable = false
+        // The subtitle picked for the dead link belonged to its timing: keeping
+        // it named one the new file never loads.
+        externalSubtitle = nil
         // The new link opens where the dead one stopped, a second before it, so a
         // swap in the middle of a film never sends the viewer back to the start.
         startMs = position > 5 ? Int64((position - 1) * 1000) : 0
