@@ -219,47 +219,39 @@ internal object AddonHealthCheckRepository {
     }
 
     private suspend fun runKnownContentTest(manifest: AddonManifest): AddonKnownContentTest {
-        val videoId = "tt0111601"
-        val supportsStreams = manifest.resources.any { resource ->
-            resource.name.equals("stream", true) || resource.name.equals("streams", true)
-        }
-        val supportsSubtitles = manifest.resources.any { resource ->
-            resource.name.equals("subtitles", true) || resource.name.equals("subtitle", true)
-        }
+        val probes = manifest.knownContentProbes()
+        val streamProbe = probes.firstOrNull { probe -> probe.resource == "stream" }
+        val subtitleProbe = probes.firstOrNull { probe -> probe.resource == "subtitles" }
 
-        val streamOutcome = if (supportsStreams) {
-            withTimeoutOrNull(AddonHealthCheckTimeoutMs) {
-                runCatchingCancellable {
-                    val url = buildAddonResourceUrl(manifest.transportUrl, "stream", "movie", videoId)
-                    val body = fetchAddonResponseText(url, forceRefresh = true)
-                    parseArraySize(body, "streams")
-                }
-            }
-        } else {
-            null
-        }
-
-        val subtitleOutcome = if (supportsSubtitles) {
-            withTimeoutOrNull(AddonHealthCheckTimeoutMs) {
-                runCatchingCancellable {
-                    val url = buildAddonResourceUrl(manifest.transportUrl, "subtitles", "movie", videoId)
-                    val body = fetchAddonResponseText(url, forceRefresh = true)
-                    parseArraySize(body, "subtitles")
-                }
-            }
-        } else {
-            null
-        }
+        val streamOutcome = streamProbe?.let { probe -> probeKnownContent(manifest, "stream", probe) }
+        val subtitleOutcome = subtitleProbe?.let { probe -> probeKnownContent(manifest, "subtitles", probe) }
 
         return AddonKnownContentTest(
-            videoId = videoId,
+            videoId = AddonHealthCheckKnownVideoId,
             streamCount = streamOutcome?.getOrNull(),
             subtitleCount = subtitleOutcome?.getOrNull(),
-            streamsTimedOut = supportsStreams && streamOutcome == null,
-            subtitlesTimedOut = supportsSubtitles && subtitleOutcome == null,
+            streamsTimedOut = streamProbe != null && streamOutcome == null,
+            subtitlesTimedOut = subtitleProbe != null && subtitleOutcome == null,
             streamsError = streamOutcome?.exceptionOrNull()?.message,
             subtitlesError = subtitleOutcome?.exceptionOrNull()?.message,
         )
+    }
+
+    private suspend fun probeKnownContent(
+        manifest: AddonManifest,
+        resource: String,
+        probe: AddonResourceProbe,
+    ): Result<Int>? = withTimeoutOrNull(AddonHealthCheckTimeoutMs) {
+        runCatchingCancellable {
+            val url = buildAddonResourceUrl(
+                manifestUrl = manifest.transportUrl,
+                resource = resource,
+                type = probe.type,
+                id = probe.videoId,
+            )
+            val body = fetchAddonResponseText(url, forceRefresh = true)
+            parseArraySize(body, if (resource == "subtitles") "subtitles" else "streams")
+        }
     }
 
     private fun parseArraySize(body: String, field: String): Int {
