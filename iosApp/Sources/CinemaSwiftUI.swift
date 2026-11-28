@@ -1485,7 +1485,13 @@ final class CinemaImageStore {
     init() {
         cache.countLimit = 160
         cache.totalCostLimit = 96 * 1024 * 1024
+        failed.countLimit = 200
     }
+
+    /// A poster that failed is remembered for a while: a dead host was asked
+    /// again on every scroll, so the grey card stayed grey and cost a request
+    /// every time it appeared.
+    private let failed = NSCache<NSURL, NSDate>()
 
     func cached(_ url: URL) -> UIImage? {
         cache.object(forKey: url as NSURL)
@@ -1493,13 +1499,22 @@ final class CinemaImageStore {
 
     func image(for url: URL) async -> UIImage? {
         if let cached = cached(url) { return cached }
+        if let when = failed.object(forKey: url as NSURL),
+           Date().timeIntervalSince(when as Date) < 300 {
+            return nil
+        }
         do {
             let (data, _) = try await session.data(from: url)
-            guard let image = Self.decode(data, maxPixel: maxPixel) else { return nil }
+            guard let image = Self.decode(data, maxPixel: maxPixel) else {
+                failed.setObject(Date() as NSDate, forKey: url as NSURL)
+                return nil
+            }
+            failed.removeObject(forKey: url as NSURL)
             let cost = image.cgImage.map { $0.bytesPerRow * $0.height } ?? data.count
             cache.setObject(image, forKey: url as NSURL, cost: cost)
             return image
         } catch {
+            failed.setObject(Date() as NSDate, forKey: url as NSURL)
             return nil
         }
     }
@@ -1525,6 +1540,7 @@ final class CinemaImageStore {
     /// Frees every poster held in memory, for the data screen's action.
     func clear() {
         cache.removeAllObjects()
+        failed.removeAllObjects()
     }
 }
 
@@ -1672,7 +1688,10 @@ final class StreamProber {
 
     func speed(for url: URL) async -> Double? {
         var request = URLRequest(url: url)
-        request.setValue("bytes=0-524287", forHTTPHeaderField: "Range")
+        // An eighth of a megabyte is enough to measure throughput: the probe
+        // used to pull half a megabyte from up to eight hosts for one page,
+        // which is megabytes of the viewer's data before a single tap.
+        request.setValue("bytes=0-131071", forHTTPHeaderField: "Range")
         request.timeoutInterval = 6
         let start = Date()
         do {
@@ -4723,9 +4742,12 @@ struct PlayerScreen: View {
                         // How long this link took to its first frame, so the
                         // list ranks by what actually happened on this device.
                         let firstFrame = Int64(Date().timeIntervalSince(loadStartedAt) * 1000)
+                        // A link that demuxed but never drew is not a link that
+                        // played: recording it as a success kept the source
+                        // that gives a black picture at the top of the list.
                         CinemaAPI.shared.recordSourceResult(
                             url: currentURL,
-                            played: true,
+                            played: !player.videoOutputMissing,
                             firstFrameMs: max(0, firstFrame)
                         )
                     } else if playerError != nil {
