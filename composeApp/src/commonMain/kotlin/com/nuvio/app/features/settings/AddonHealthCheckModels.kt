@@ -85,15 +85,16 @@ internal fun AddonManifest.knownContentProbes(
     videoId: String = AddonHealthCheckKnownVideoId,
 ): List<AddonResourceProbe> =
     KNOWN_CONTENT_PROBE_RESOURCES.mapNotNull { resourceName ->
-        resources.firstOrNull { resource -> resource.matchesProbeResource(resourceName) }
+        val declared = resources.firstOrNull { resource -> resource.matchesProbeResource(resourceName) }
             ?: return@mapNotNull null
-        // The check has always asked for a movie; deciding the type from the declaration is the fix
-        // this test is written against.
-        AddonResourceProbe(
-            resource = resourceName,
-            type = KNOWN_CONTENT_PROBE_TYPES.first(),
-            videoId = videoId,
-        )
+        val type = KNOWN_CONTENT_PROBE_TYPES.firstOrNull { probeType ->
+            declared.types.isEmpty() || declared.types.any { it.equals(probeType, ignoreCase = true) }
+        } ?: return@mapNotNull null
+        // The probe id is an IMDb id: a source that declares other prefixes was never able to answer.
+        if (declared.idPrefixes.isNotEmpty() && declared.idPrefixes.none { prefix -> videoId.startsWith(prefix) }) {
+            return@mapNotNull null
+        }
+        AddonResourceProbe(resource = resourceName, type = type, videoId = videoId)
     }
 
 private val KNOWN_CONTENT_PROBE_RESOURCES = listOf("stream", "subtitles")
