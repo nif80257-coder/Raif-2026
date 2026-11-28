@@ -193,7 +193,7 @@ Findings cite `path:line` so they can be opened directly. Items marked **Fixed i
 - **Location:** `DownloadsView`, `SearchView`, `SourceHealthScreen`, `SourcesHubScreen`
 - **What:** one form for every count: «١ ملفًا», «٢ ملفًا», «٣ ملفًا».
 - **Why:** Arabic has four forms (one, two, 3–10, 11+); this is the app's own language.
-- **Action:** one helper used by every count line.
+- **Action:** one helper used by every count line. **Fixed in build 294** with `ArabicCount.text(_:one:two:few:many:)` for the downloads header, the search result line, the source list, the source-health header and the hub pills; the remaining settings rows still use one form.
 - **Severity:** Medium
 
 ### 8.2 The two players duplicate their control layer

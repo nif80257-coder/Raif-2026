@@ -91,6 +91,26 @@ enum CinemaClock {
     }
 }
 
+/// The word a count takes in Arabic. One, two, a few (3–10) and many (11+)
+/// each have their own form, so a count never reads «٣ ملفًا» or «١١ ملف».
+enum ArabicCount {
+    static func text(
+        _ count: Int,
+        one: String,
+        two: String,
+        few: String,
+        many: String
+    ) -> String {
+        let remainder = abs(count) % 100
+        switch remainder {
+        case 1: return "\(count) \(one)"
+        case 2: return "\(count) \(two)"
+        case 3...10: return "\(count) \(few)"
+        default: return "\(count) \(many)"
+        }
+    }
+}
+
 /// The screen the app is really drawn on. `UIScreen.main` is deprecated from
 /// iOS 26 and assumes a single display, while an app on iPad, Stage Manager or
 /// a foldable has more than one; the window's own screen is the one to ask.
@@ -5228,7 +5248,7 @@ struct SystemPlayerScreen: View {
                             .foregroundStyle(.white)
                             .lineLimit(1)
                         Text(attempts.isEmpty
-                             ? "مشغل النظام · PiP وAirPlay"
+                             ? "مشغل النظام · الصورة داخل الصورة و AirPlay"
                              : "مشغل النظام · المحاولة \(attempts.count)")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(.white.opacity(0.6))
@@ -5449,6 +5469,10 @@ struct SystemPlayerScreen: View {
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 8)
+            // Pinned to the bottom edge. Without this the block sat in the
+            // middle of the window, so the scrubber and the action row were
+            // drawn on top of the transport buttons in both orientations.
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             .opacity(controlsVisible && errorText == nil ? 1 : 0)
             .allowsHitTesting(controlsVisible && errorText == nil)
             .animation(.easeInOut(duration: 0.22), value: controlsVisible)
@@ -8389,7 +8413,23 @@ struct DetailView: View {
             .buttonStyle(.plain)
             if !sourcesCollapsed, !model.loadingStreams {
                 HStack(spacing: 6) {
-                    Text("\(visibleStreamCount) رابطًا من \(addonNames.count) مصدرًا")
+                    Text(
+                        ArabicCount.text(
+                            visibleStreamCount,
+                            one: "رابط",
+                            two: "رابطان",
+                            few: "روابط",
+                            many: "رابطًا"
+                        )
+                        + " من "
+                        + ArabicCount.text(
+                            addonNames.count,
+                            one: "مصدر",
+                            two: "مصدران",
+                            few: "مصادر",
+                            many: "مصدرًا"
+                        )
+                    )
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(CinemaTheme.muted)
                     if !model.failures.isEmpty {
@@ -9251,7 +9291,17 @@ struct SearchView: View {
                             }
                         }
                     } else {
-                        Text("\(ranked.count) نتيجة" + (model.loading ? " حتى الآن" : "") + (model.answered > 0 ? " · \(model.answered) مصدرًا" : ""))
+                        Text(
+                            ArabicCount.text(
+                                ranked.count,
+                                one: "نتيجة",
+                                two: "نتيجتان",
+                                few: "نتائج",
+                                many: "نتيجة"
+                            )
+                            + (model.loading ? " حتى الآن" : "")
+                            + (model.answered > 0 ? " · \(model.answered) مصدرًا" : "")
+                        )
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(CinemaTheme.muted)
                             .padding(.horizontal, 20)
@@ -12147,7 +12197,24 @@ struct SourceHealthScreen: View {
             Text("حالة المصادر")
                 .font(.system(size: 28, weight: .heavy))
                 .foregroundStyle(.white)
-            Text("\(rows.count) إضافة لها سجل · \(linkCount) رابط له سجل")
+            Text(
+                ArabicCount.text(
+                    rows.count,
+                    one: "إضافة",
+                    two: "إضافتان",
+                    few: "إضافات",
+                    many: "إضافة"
+                )
+                + " لها سجل · "
+                + ArabicCount.text(
+                    linkCount,
+                    one: "رابط",
+                    two: "رابطان",
+                    few: "روابط",
+                    many: "رابطًا"
+                )
+                + " له سجل"
+            )
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(CinemaTheme.accent)
             Text("السرعة هي متوسط زمن الإجابة، والفشل يُحسب متتاليًا: إضافة فشلت ثلاثًا تستريح ثم تُسأل من جديد.")
@@ -12451,8 +12518,26 @@ struct SourcesHubScreen: View {
                 .font(.system(size: 28, weight: .heavy))
                 .foregroundStyle(.white)
             HStack(spacing: 8) {
-                hubPill("\(addons.count) إضافة", icon: "puzzlepiece.extension.fill")
-                hubPill("\(repos.count) مستودع", icon: "bolt.horizontal.circle.fill")
+                hubPill(
+                    ArabicCount.text(
+                        addons.count,
+                        one: "إضافة",
+                        two: "إضافتان",
+                        few: "إضافات",
+                        many: "إضافة"
+                    ),
+                    icon: "puzzlepiece.extension.fill"
+                )
+                hubPill(
+                    ArabicCount.text(
+                        repos.count,
+                        one: "مستودع",
+                        two: "مستودعان",
+                        few: "مستودعات",
+                        many: "مستودعًا"
+                    ),
+                    icon: "bolt.horizontal.circle.fill"
+                )
                 hubPill("\(enabledProviders)/\(providerCount) مزوّد", icon: "bolt.fill")
             }
             Text(
@@ -20394,7 +20479,13 @@ struct DownloadsView: View {
                 }
 
                 HStack {
-                    Text("\(manager.jobs.count) ملفًا")
+                    Text(ArabicCount.text(
+                        manager.jobs.count,
+                        one: "ملف",
+                        two: "ملفان",
+                        few: "ملفات",
+                        many: "ملفًا"
+                    ))
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.white)
                     Spacer()
