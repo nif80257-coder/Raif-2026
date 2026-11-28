@@ -40,6 +40,11 @@ internal fun parseAddonTunnelTarget(requestLine: String): AddonTunnelTarget? {
     }
     if (host.none { it == '.' }) return null
     if (host.any { !(it.isLetterOrDigit() || it == '-' || it == '.') }) return null
+    // A literal IPv4 destination is refused here, before a socket exists, exactly like a name
+    // that answers with one: the tunnel never carries a request to a private address.
+    if (host.all { it.isDigit() || it == '.' }) {
+        return if (isPublicNumericAddress(host)) AddonTunnelTarget(host, port) else null
+    }
     return AddonTunnelTarget(host, port)
 }
 
