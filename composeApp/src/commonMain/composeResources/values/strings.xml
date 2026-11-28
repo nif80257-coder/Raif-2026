@@ -1864,6 +1864,7 @@
     <string name="continue_watching_up_next_episode">Next Up • S%1$d E%2$d</string>
     <string name="detail_logo_content_description">%1$s logo</string>
     <string name="details_comments_load_failed">Failed to load comments</string>
+    <string name="details_comments_load_more_failed">Couldn\'t load more comments</string>
     <string name="details_load_failed_all_addons">Could not load details from any addon.</string>
     <string name="details_networks">Networks</string>
     <string name="details_no_addon_meta">No addon provides meta for this content.</string>

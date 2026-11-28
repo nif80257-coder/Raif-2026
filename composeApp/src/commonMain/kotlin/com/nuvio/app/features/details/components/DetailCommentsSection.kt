@@ -54,11 +54,20 @@ fun DetailCommentsSection(
     modifier: Modifier = Modifier,
     showHeader: Boolean = true,
     horizontalScrollPadding: Dp = 0.dp,
+    loadMoreError: String? = null,
 ) {
     val listState = rememberLazyListState()
 
-    LaunchedEffect(listState, comments.size, canLoadMore, isLoadingMore, isLoading, error) {
-        if (isLoading || !error.isNullOrBlank()) return@LaunchedEffect
+    LaunchedEffect(
+        listState,
+        comments.size,
+        canLoadMore,
+        isLoadingMore,
+        isLoading,
+        error,
+        loadMoreError,
+    ) {
+        if (isLoading || !error.isNullOrBlank() || !loadMoreError.isNullOrBlank()) return@LaunchedEffect
         snapshotFlow {
             val lastVisibleIndex = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
             val totalItems = listState.layoutInfo.totalItemsCount
@@ -140,6 +149,14 @@ fun DetailCommentsSection(
                     if (isLoadingMore) {
                         item(key = "loading_more_comments") {
                             LoadingCommentCard()
+                        }
+                    }
+                    if (!loadMoreError.isNullOrBlank()) {
+                        item(key = "load_more_comments_error") {
+                            LoadMoreErrorCard(
+                                message = loadMoreError,
+                                onRetry = onLoadMore,
+                            )
                         }
                     }
                 }
@@ -263,6 +280,46 @@ private fun CommentChip(text: String) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
         )
+    }
+}
+
+@Composable
+private fun LoadMoreErrorCard(
+    message: String,
+    onRetry: () -> Unit,
+) {
+    BoxWithConstraints {
+        val isTablet = maxWidth >= 720.dp
+        val cardWidth = if (isTablet) 340.dp else 280.dp
+
+        Surface(
+            modifier = Modifier.width(cardWidth),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            tonalElevation = 1.dp,
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Button(
+                    onClick = onRetry,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    ),
+                ) {
+                    Text(stringResource(Res.string.action_retry))
+                }
+            }
+        }
     }
 }
 

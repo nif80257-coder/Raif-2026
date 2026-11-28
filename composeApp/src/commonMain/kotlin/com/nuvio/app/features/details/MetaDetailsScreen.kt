@@ -273,6 +273,7 @@ fun MetaDetailsScreen(
     var isCommentsLoading by remember(type, id) { mutableStateOf(false) }
     var isCommentsLoadingMore by remember(type, id) { mutableStateOf(false) }
     var commentsError by remember(type, id) { mutableStateOf<String?>(null) }
+    var commentsLoadMoreError by remember(type, id) { mutableStateOf<String?>(null) }
     var selectedComment by remember(type, id) { mutableStateOf<TraktCommentReview?>(null) }
     val detailsScope = rememberCoroutineScope()
     var showLibraryListPicker by remember(type, id) { mutableStateOf(false) }
@@ -360,11 +361,13 @@ fun MetaDetailsScreen(
             commentsCurrentPage = 0
             commentsPageCount = 0
             commentsError = null
+            commentsLoadMoreError = null
             return@LaunchedEffect
         }
         if (!deferredMetaWorkAllowed) return@LaunchedEffect
         isCommentsLoading = true
         commentsError = null
+        commentsLoadMoreError = null
         try {
             val result = TraktCommentsRepository.getCommentsPage(displayedMeta, page = 1)
             comments = result.items
@@ -1285,6 +1288,7 @@ fun MetaDetailsScreen(
                                     commentsCurrentPage = commentsCurrentPage,
                                     commentsPageCount = commentsPageCount,
                                     commentsError = commentsError,
+                                    commentsLoadMoreError = commentsLoadMoreError,
                                     episodeImdbRatings = episodeImdbRatings,
                                     episodeListGroupedEpisodes = episodeListGroupedEpisodes,
                                     episodeListSeasons = episodeListSeasons,
@@ -1294,6 +1298,7 @@ fun MetaDetailsScreen(
                                         detailsScope.launch {
                                             isCommentsLoading = true
                                             commentsError = null
+                                            commentsLoadMoreError = null
                                             try {
                                                 val result = TraktCommentsRepository.getCommentsPage(meta, page = 1, forceRefresh = true)
                                                 comments = result.items
@@ -1308,6 +1313,7 @@ fun MetaDetailsScreen(
                                     onLoadMoreComments = {
                                         detailsScope.launch {
                                             isCommentsLoadingMore = true
+                                            commentsLoadMoreError = null
                                             try {
                                                 val nextPage = commentsCurrentPage + 1
                                                 val result = TraktCommentsRepository.getCommentsPage(meta, page = nextPage)
@@ -1316,7 +1322,10 @@ fun MetaDetailsScreen(
                                                 comments = comments + newComments
                                                 commentsCurrentPage = result.currentPage
                                                 commentsPageCount = result.pageCount
-                                            } catch (_: Exception) { }
+                                            } catch (e: Exception) {
+                                                commentsLoadMoreError = e.message
+                                                    ?: getString(Res.string.details_comments_load_more_failed)
+                                            }
                                             isCommentsLoadingMore = false
                                         }
                                     },
@@ -1674,6 +1683,7 @@ fun MetaDetailsScreen(
                                     if (nextIndex >= comments.size - 3 && commentsCurrentPage < commentsPageCount) {
                                         detailsScope.launch {
                                             isCommentsLoadingMore = true
+                                            commentsLoadMoreError = null
                                             try {
                                                 val nextPage = commentsCurrentPage + 1
                                                 val result = TraktCommentsRepository.getCommentsPage(meta, page = nextPage)
@@ -1682,7 +1692,10 @@ fun MetaDetailsScreen(
                                                 comments = comments + newComments
                                                 commentsCurrentPage = result.currentPage
                                                 commentsPageCount = result.pageCount
-                                            } catch (_: Exception) { }
+                                            } catch (e: Exception) {
+                                                commentsLoadMoreError = e.message
+                                                    ?: getString(Res.string.details_comments_load_more_failed)
+                                            }
                                             isCommentsLoadingMore = false
                                         }
                                     }
@@ -2026,6 +2039,7 @@ private fun LazyListScope.configuredMetaSectionItems(
     commentsCurrentPage: Int,
     commentsPageCount: Int,
     commentsError: String?,
+    commentsLoadMoreError: String?,
     episodeImdbRatings: Map<Pair<Int, Int>, Double>,
     episodeListGroupedEpisodes: Map<Int, List<MetaVideo>>,
     episodeListSeasons: List<Int>,
@@ -2113,6 +2127,7 @@ private fun LazyListScope.configuredMetaSectionItems(
                     commentsCurrentPage = commentsCurrentPage,
                     commentsPageCount = commentsPageCount,
                     commentsError = commentsError,
+                    commentsLoadMoreError = commentsLoadMoreError,
                     episodeImdbRatings = episodeImdbRatings,
                     onRetryComments = onRetryComments,
                     onLoadMoreComments = onLoadMoreComments,
@@ -2344,6 +2359,7 @@ private fun ConfiguredMetaSections(
     commentsCurrentPage: Int,
     commentsPageCount: Int,
     commentsError: String?,
+    commentsLoadMoreError: String?,
     episodeImdbRatings: Map<Pair<Int, Int>, Double>,
     onRetryComments: () -> Unit,
     onLoadMoreComments: () -> Unit,
@@ -2472,6 +2488,7 @@ private fun ConfiguredMetaSections(
                         isLoadingMore = isCommentsLoadingMore,
                         canLoadMore = commentsCurrentPage < commentsPageCount,
                         error = commentsError,
+                        loadMoreError = commentsLoadMoreError,
                         onRetry = onRetryComments,
                         onLoadMore = onLoadMoreComments,
                         onCommentClick = onCommentClick,
