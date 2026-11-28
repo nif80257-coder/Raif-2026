@@ -41,7 +41,7 @@ object TraktCommentsRepository {
         forceRefresh: Boolean = false,
     ): TraktCommentsPage {
         val target = resolveCommentsTarget(meta)
-            ?: return TraktCommentsPage(emptyList(), page, 0, 0)
+            ?: return TraktCommentsPage(emptyList(), page, 0, 0, resolved = false)
         val cacheKey = "${target.type.apiValue}|${target.pathId}"
 
         if (forceRefresh) {

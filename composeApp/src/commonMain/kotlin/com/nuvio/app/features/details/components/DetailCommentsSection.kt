@@ -55,6 +55,7 @@ fun DetailCommentsSection(
     showHeader: Boolean = true,
     horizontalScrollPadding: Dp = 0.dp,
     loadMoreError: String? = null,
+    hint: String? = null,
 ) {
     val listState = rememberLazyListState()
 
@@ -121,7 +122,7 @@ fun DetailCommentsSection(
 
             comments.isEmpty() -> {
                 Text(
-                    text = stringResource(Res.string.detail_comments_empty),
+                    text = hint?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.detail_comments_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

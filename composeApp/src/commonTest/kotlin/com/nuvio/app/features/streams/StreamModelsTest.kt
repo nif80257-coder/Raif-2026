@@ -318,6 +318,27 @@ class StreamModelsTest {
         assertTrue(stream.isSelectableForPlayback(debridEnabled = false))
     }
 
+    @Test
+    fun `a source page entry is not counted as a playable link`() {
+        val streams = listOf(
+            stream(url = "https://cdn.example.com/video.mp4"),
+            stream(externalUrl = "https://peario.xyz"),
+            stream(infoHash = hexHash),
+        )
+
+        assertEquals(2, streams.playableLinkCount())
+    }
+
+    @Test
+    fun `a source that only offers pages counts zero links`() {
+        val streams = listOf(
+            stream(externalUrl = "https://peario.xyz"),
+            stream(externalUrl = "https://addmovie-meta.vercel.app/guide"),
+        )
+
+        assertEquals(0, streams.playableLinkCount())
+    }
+
     // -----------------------------------------------------------------------
     // Helper
     // -----------------------------------------------------------------------

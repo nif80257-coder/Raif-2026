@@ -1792,6 +1792,7 @@
     <string name="streams_link_count">%1$d روابط</string>
     <string name="streams_source_speed">%1$s ث</string>
     <string name="streams_no_direct_link">لا يتوفر رابط بث مباشر</string>
+    <string name="streams_opens_in_browser">يفتح في المتصفح</string>
     <string name="streams_no_metadata">لا تتوفر بيانات وصفية</string>
     <string name="streams_refresh">تحديث مصادر البث</string>
     <string name="streams_resume_from_percent">الاستئناف من %1$d%</string>
@@ -1853,6 +1854,8 @@
     <string name="detail_logo_content_description">شعار %1$s</string>
     <string name="details_comments_load_failed">فشل تحميل التعليقات</string>
     <string name="details_comments_load_more_failed">تعذّر تحميل المزيد من التعليقات</string>
+    <string name="details_comments_trakt_required">التعليقات تُقرأ من Trakt. اربط حسابك من الإعدادات ثم التتبّع لعرضها.</string>
+    <string name="details_comments_link_unavailable">لا يوجد لهذا العنوان سجل في Trakt، لذا لا توجد تعليقات لعرضها.</string>
     <string name="details_load_failed_all_addons">تعذر تحميل التفاصيل من أي إضافة.</string>
     <string name="details_networks">القنوات</string>
     <string name="details_no_addon_meta">لا توفر أي إضافة بيانات وصفية لهذا المحتوى.</string>

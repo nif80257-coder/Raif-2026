@@ -863,7 +863,9 @@ private fun LazyListScope.streamSection(
         item(key = "header_$sectionKey") {
             StreamSectionHeader(
                 addonName = group.addonName,
-                streamCount = group.streams.size,
+                // Entries that only hand over a web page are not links: counting them promised a
+                // playable row that opened a browser instead.
+                streamCount = group.streams.playableLinkCount(),
                 isLoading = group.isLoading,
                 fetchingText = fetchingText,
                 speedMs = group.speedMs,
@@ -889,7 +891,10 @@ private fun LazyListScope.streamSection(
         val sourceStreams = streamsBySource[sourceName].orEmpty()
         if (showSourceHeaders) {
             item(key = "source_${sectionKey}_$sourceIndex") {
-                StreamSourceHeader(sourceName = sourceName, streamCount = sourceStreams.size)
+                StreamSourceHeader(
+                    sourceName = sourceName,
+                    streamCount = sourceStreams.playableLinkCount(),
+                )
             }
         }
 

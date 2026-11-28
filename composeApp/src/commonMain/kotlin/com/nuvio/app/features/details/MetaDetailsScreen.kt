@@ -274,6 +274,7 @@ fun MetaDetailsScreen(
     var isCommentsLoadingMore by remember(type, id) { mutableStateOf(false) }
     var commentsError by remember(type, id) { mutableStateOf<String?>(null) }
     var commentsLoadMoreError by remember(type, id) { mutableStateOf<String?>(null) }
+    var commentsHint by remember(type, id) { mutableStateOf<String?>(null) }
     var selectedComment by remember(type, id) { mutableStateOf<TraktCommentReview?>(null) }
     val detailsScope = rememberCoroutineScope()
     var showLibraryListPicker by remember(type, id) { mutableStateOf(false) }
@@ -342,8 +343,11 @@ fun MetaDetailsScreen(
         }
     }
 
+    // Comments are Trakt's. The section stays on screen when the account is not connected, and when
+    // the title has no Trakt entry, carrying the reason: saying nothing let both cases read as
+    // "nobody commented", which is not what the app knows.
+    val commentsTraktConnected = traktAuthUiState.mode == TraktConnectionMode.CONNECTED
     val shouldShowComments = commentsEnabled &&
-        traktAuthUiState.mode == TraktConnectionMode.CONNECTED &&
         displayedMeta != null &&
         displayedMeta.type.lowercase().let { it == "movie" || it == "series" || it == "show" || it == "tv" }
 
@@ -355,13 +359,23 @@ fun MetaDetailsScreen(
         }
     }
 
-    LaunchedEffect(displayedMeta?.id, shouldShowComments, deferredMetaWorkAllowed) {
+    LaunchedEffect(displayedMeta?.id, shouldShowComments, commentsTraktConnected, deferredMetaWorkAllowed) {
         if (displayedMeta == null || !shouldShowComments) {
             comments = emptyList()
             commentsCurrentPage = 0
             commentsPageCount = 0
             commentsError = null
             commentsLoadMoreError = null
+            commentsHint = null
+            return@LaunchedEffect
+        }
+        if (!commentsTraktConnected) {
+            comments = emptyList()
+            commentsCurrentPage = 0
+            commentsPageCount = 0
+            commentsError = null
+            commentsLoadMoreError = null
+            commentsHint = getString(Res.string.details_comments_trakt_required)
             return@LaunchedEffect
         }
         if (!deferredMetaWorkAllowed) return@LaunchedEffect
@@ -373,6 +387,7 @@ fun MetaDetailsScreen(
             comments = result.items
             commentsCurrentPage = result.currentPage
             commentsPageCount = result.pageCount
+            commentsHint = if (result.resolved) null else getString(Res.string.details_comments_link_unavailable)
         } catch (e: Exception) {
             commentsError = e.message ?: getString(Res.string.details_comments_load_failed)
         }
@@ -1289,6 +1304,7 @@ fun MetaDetailsScreen(
                                     commentsPageCount = commentsPageCount,
                                     commentsError = commentsError,
                                     commentsLoadMoreError = commentsLoadMoreError,
+                                    commentsHint = commentsHint,
                                     episodeImdbRatings = episodeImdbRatings,
                                     episodeListGroupedEpisodes = episodeListGroupedEpisodes,
                                     episodeListSeasons = episodeListSeasons,
@@ -2040,6 +2056,7 @@ private fun LazyListScope.configuredMetaSectionItems(
     commentsPageCount: Int,
     commentsError: String?,
     commentsLoadMoreError: String?,
+    commentsHint: String?,
     episodeImdbRatings: Map<Pair<Int, Int>, Double>,
     episodeListGroupedEpisodes: Map<Int, List<MetaVideo>>,
     episodeListSeasons: List<Int>,
@@ -2079,6 +2096,7 @@ private fun LazyListScope.configuredMetaSectionItems(
             comments = comments,
             isCommentsLoading = isCommentsLoading,
             commentsError = commentsError,
+            commentsHint = commentsHint,
         )
 
     fun addSectionItem(
@@ -2128,6 +2146,7 @@ private fun LazyListScope.configuredMetaSectionItems(
                     commentsPageCount = commentsPageCount,
                     commentsError = commentsError,
                     commentsLoadMoreError = commentsLoadMoreError,
+                    commentsHint = commentsHint,
                     episodeImdbRatings = episodeImdbRatings,
                     onRetryComments = onRetryComments,
                     onLoadMoreComments = onLoadMoreComments,
@@ -2310,13 +2329,15 @@ private fun metaSectionHasContent(
     comments: List<TraktCommentReview>,
     isCommentsLoading: Boolean,
     commentsError: String?,
+    commentsHint: String?,
 ): Boolean =
     when (key) {
         MetaScreenSectionKey.ACTIONS -> true
         MetaScreenSectionKey.OVERVIEW -> true
         MetaScreenSectionKey.PRODUCTION -> hasProductionSection
         MetaScreenSectionKey.CAST -> meta.cast.isNotEmpty()
-        MetaScreenSectionKey.COMMENTS -> shouldShowComments && (isCommentsLoading || comments.isNotEmpty() || !commentsError.isNullOrBlank())
+        MetaScreenSectionKey.COMMENTS -> shouldShowComments &&
+            (isCommentsLoading || comments.isNotEmpty() || !commentsError.isNullOrBlank() || !commentsHint.isNullOrBlank())
         MetaScreenSectionKey.TRAILERS -> hasTrailersSection
         MetaScreenSectionKey.EPISODES -> hasEpisodes
         MetaScreenSectionKey.DETAILS -> hasAdditionalInfoSection
@@ -2360,6 +2381,7 @@ private fun ConfiguredMetaSections(
     commentsPageCount: Int,
     commentsError: String?,
     commentsLoadMoreError: String?,
+    commentsHint: String?,
     episodeImdbRatings: Map<Pair<Int, Int>, Double>,
     onRetryComments: () -> Unit,
     onLoadMoreComments: () -> Unit,
@@ -2389,7 +2411,8 @@ private fun ConfiguredMetaSections(
             MetaScreenSectionKey.OVERVIEW -> true
             MetaScreenSectionKey.PRODUCTION -> hasProductionSection
             MetaScreenSectionKey.CAST -> meta.cast.isNotEmpty()
-            MetaScreenSectionKey.COMMENTS -> shouldShowComments && (isCommentsLoading || comments.isNotEmpty() || !commentsError.isNullOrBlank())
+            MetaScreenSectionKey.COMMENTS -> shouldShowComments &&
+                (isCommentsLoading || comments.isNotEmpty() || !commentsError.isNullOrBlank() || !commentsHint.isNullOrBlank())
             MetaScreenSectionKey.TRAILERS -> hasTrailersSection
             MetaScreenSectionKey.EPISODES -> hasEpisodes
             MetaScreenSectionKey.DETAILS -> hasAdditionalInfoSection
@@ -2481,7 +2504,9 @@ private fun ConfiguredMetaSections(
                 )
             }
             MetaScreenSectionKey.COMMENTS -> {
-                if (shouldShowComments && (isCommentsLoading || comments.isNotEmpty() || !commentsError.isNullOrBlank())) {
+                if (shouldShowComments &&
+                    (isCommentsLoading || comments.isNotEmpty() || !commentsError.isNullOrBlank() || !commentsHint.isNullOrBlank())
+                ) {
                     DetailCommentsSection(
                         comments = comments,
                         isLoading = isCommentsLoading,
@@ -2489,6 +2514,7 @@ private fun ConfiguredMetaSections(
                         canLoadMore = commentsCurrentPage < commentsPageCount,
                         error = commentsError,
                         loadMoreError = commentsLoadMoreError,
+                        hint = commentsHint,
                         onRetry = onRetryComments,
                         onLoadMore = onLoadMoreComments,
                         onCommentClick = onCommentClick,

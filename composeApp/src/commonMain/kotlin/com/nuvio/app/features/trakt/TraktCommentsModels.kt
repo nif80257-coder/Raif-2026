@@ -24,6 +24,8 @@ data class TraktCommentsPage(
     val currentPage: Int,
     val pageCount: Int,
     val itemCount: Int,
+    /** False when the title could not be tied to a Trakt entry: nothing was asked, so nothing is known. */
+    val resolved: Boolean = true,
 )
 
 internal enum class TraktCommentsType(val apiValue: String) {

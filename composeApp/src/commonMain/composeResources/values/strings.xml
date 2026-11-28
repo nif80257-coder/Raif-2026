@@ -1801,6 +1801,7 @@
     <string name="streams_link_count">%1$d links</string>
     <string name="streams_source_speed">%1$s s</string>
     <string name="streams_no_direct_link">No direct stream link available</string>
+    <string name="streams_opens_in_browser">Opens in browser</string>
     <string name="streams_no_metadata">No metadata available</string>
     <string name="streams_refresh">Refresh streams</string>
     <string name="streams_resume_from_percent">Resume from %1$d%</string>
@@ -1865,6 +1866,8 @@
     <string name="detail_logo_content_description">%1$s logo</string>
     <string name="details_comments_load_failed">Failed to load comments</string>
     <string name="details_comments_load_more_failed">Couldn\'t load more comments</string>
+    <string name="details_comments_trakt_required">Comments come from Trakt. Connect your account in Settings → Tracking to read them.</string>
+    <string name="details_comments_link_unavailable">This title has no Trakt entry, so there are no comments to show.</string>
     <string name="details_load_failed_all_addons">Could not load details from any addon.</string>
     <string name="details_networks">Networks</string>
     <string name="details_no_addon_meta">No addon provides meta for this content.</string>

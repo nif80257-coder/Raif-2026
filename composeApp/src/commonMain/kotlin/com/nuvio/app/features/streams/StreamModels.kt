@@ -269,6 +269,12 @@ fun StreamItem.isSelectableForPlayback(debridEnabled: Boolean): Boolean =
         (AppFeaturePolicy.p2pEnabled && needsLocalDebridResolve && p2pInfoHash != null) ||
         (debridEnabled && isAddonDebridCandidate)
 
+/**
+ * How many rows of a source can actually start something. An entry whose only target is a service
+ * page is opened in a browser, so counting it as a link promised a playable row that never played.
+ */
+internal fun List<StreamItem>.playableLinkCount(): Int = count { stream -> !stream.shouldOpenExternally }
+
 data class StreamBehaviorHints(
     val bingeGroup: String? = null,
     val notWebReady: Boolean = false,
