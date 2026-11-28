@@ -6660,7 +6660,7 @@ struct PlayerEpisodeSheet: View {
     private var visible: [CinemaItem] {
         let text = query.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return episodes }
-        return episodes.filter { $0.name.localizedCaseInsensitiveContains(text) }
+        return episodes.filter { $0.name.localizedStandardContains(text) }
     }
 
     var body: some View {
@@ -7118,7 +7118,7 @@ struct DetailView: View {
         let text = episodeQuery.trimmingCharacters(in: .whitespaces)
         let base = detail.episodes.filter { entry in
             guard !text.isEmpty else { return true }
-            return entry.name.localizedCaseInsensitiveContains(text)
+            return entry.name.localizedStandardContains(text)
         }
         // The season on screen is the one chosen or, before anything is chosen,
         // the first one the page shows. Without this a series listed every
@@ -9091,7 +9091,15 @@ struct SearchView: View {
         case "new":
             return list.sorted { yearValue($0) > yearValue($1) }
         default:
-            return list.sorted { score($0) > score($1) }
+            // Every item is scored once and the query is folded once. The
+            // comparison used to fold the query and every name again for each
+            // pair, which is what made typing hitch on a long result list.
+            let text = SearchIndex.normalize(query)
+            guard !text.isEmpty else { return list }
+            var scores: [String: Double] = [:]
+            scores.reserveCapacity(list.count)
+            for item in list { scores[item.id] = score(item, needle: text) }
+            return list.sorted { (scores[$0.id] ?? 0) > (scores[$1.id] ?? 0) }
         }
     }
 
@@ -9100,9 +9108,8 @@ struct SearchView: View {
         return Int(raw.prefix(4)) ?? 0
     }
 
-    private func score(_ item: CinemaItem) -> Double {
+    private func score(_ item: CinemaItem, needle text: String) -> Double {
         // The same folding the local index uses, so «أَلْف» and «الف» rank alike.
-        let text = SearchIndex.normalize(query)
         guard !text.isEmpty else { return 0 }
         let name = SearchIndex.normalize(item.name)
         var value = 0.0
@@ -9281,17 +9288,17 @@ struct SearchView: View {
                 typing = true
             }
             .onChange(of: query) { value in
-                index.refresh()
+                // The index is rebuilt once when the screen opens, not on every
+                // letter: rebuilding it per keystroke is what made typing wait.
                 instant = index.search(value)
                 searchTask?.cancel()
                 searchTask = Task {
                     try? await Task.sleep(nanoseconds: 320_000_000)
                     guard !Task.isCancelled else { return }
+                    // A half-typed query is not a search the viewer made, so it
+                    // is no longer written into the recent searches: «م», «مت»,
+                    // «متر» used to fill the row with prefixes.
                     await model.run(value)
-                    if value.trimmingCharacters(in: .whitespaces).count >= 2, !model.results.isEmpty {
-                        CinemaxPrefs.rememberSearch(value)
-                        history = CinemaxPrefs.searchHistory
-                    }
                 }
             }
         }
@@ -9494,7 +9501,7 @@ struct LibraryView: View {
         let scoped = model.favorites.filter(matchesScope)
         let filtered = text.isEmpty
             ? scoped
-            : scoped.filter { $0.name.localizedCaseInsensitiveContains(text) }
+            : scoped.filter { $0.name.localizedStandardContains(text) }
         switch sort {
         case "az": return filtered.sorted { $0.name < $1.name }
         case "rating": return filtered.sorted { ratingValue($0) > ratingValue($1) }
@@ -9522,7 +9529,7 @@ struct LibraryView: View {
         let scoped = model.progress.filter { matchesScope($0.item) }
         let filtered = text.isEmpty
             ? scoped
-            : scoped.filter { $0.item.name.localizedCaseInsensitiveContains(text) }
+            : scoped.filter { $0.item.name.localizedStandardContains(text) }
         switch sort {
         case "az": return filtered.sorted { $0.item.name < $1.item.name }
         case "remaining": return filtered.sorted { $0.remainingMinutes < $1.remainingMinutes }
@@ -11506,7 +11513,7 @@ struct HypeCatalogScreen: View {
             .filter { $0.type == type }
             .filter { item in
                 guard seen.insert(item.id).inserted else { return false }
-                return text.isEmpty || item.name.localizedCaseInsensitiveContains(text)
+                return text.isEmpty || item.name.localizedStandardContains(text)
             }
     }
 
@@ -11711,7 +11718,7 @@ struct PosterWallHomeView: View {
     private var shelves: [Shelf] {
         guard !query.isEmpty else { return model.visibleShelves }
         return model.visibleShelves.compactMap { shelf in
-            let hits = shelf.items.filter { $0.name.localizedCaseInsensitiveContains(query) }
+            let hits = shelf.items.filter { $0.name.localizedStandardContains(query) }
             return hits.isEmpty ? nil : Shelf(id: shelf.id, title: shelf.title, items: hits)
         }
     }
@@ -12514,9 +12521,9 @@ struct SettingsView: View {
         let text = query.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return [] }
         return destinations.filter {
-            $0.title.localizedCaseInsensitiveContains(text)
-                || $0.detail.localizedCaseInsensitiveContains(text)
-                || $0.keywords.localizedCaseInsensitiveContains(text)
+            $0.title.localizedStandardContains(text)
+                || $0.detail.localizedStandardContains(text)
+                || $0.keywords.localizedStandardContains(text)
         }
     }
 
@@ -14588,7 +14595,7 @@ struct AddonsSettings: View {
         let text = installedQuery.trimmingCharacters(in: .whitespaces)
         var list = addons
         if !text.isEmpty {
-            list = list.filter { $0.name.localizedCaseInsensitiveContains(text) }
+            list = list.filter { $0.name.localizedStandardContains(text) }
         }
         if filter != "all" {
             let matching = Set(profiles.filter { profile in
@@ -14631,7 +14638,7 @@ struct AddonsSettings: View {
     private var visibleSuggested: [SuggestedAddonRow] {
         let text = query.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return suggested }
-        return suggested.filter { $0.name.localizedCaseInsensitiveContains(text) }
+        return suggested.filter { $0.name.localizedStandardContains(text) }
     }
 
     private var missing: Int {
@@ -17595,7 +17602,7 @@ struct NuvioSettings: View {
     private func filteredProviders(_ repo: NuvioRepositoryRow) -> [NuvioProviderRow] {
         let text = providerQuery.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return repo.providers }
-        return repo.providers.filter { $0.name.localizedCaseInsensitiveContains(text) }
+        return repo.providers.filter { $0.name.localizedStandardContains(text) }
     }
 
     private let sample = "https://raw.githubusercontent.com/tapframe/nuvio-providers/refs/heads/main"
@@ -18550,7 +18557,7 @@ struct ShelfGridScreen: View {
     private var visible: [CinemaItem] {
         let text = query.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return items }
-        return items.filter { $0.name.localizedCaseInsensitiveContains(text) }
+        return items.filter { $0.name.localizedStandardContains(text) }
     }
 
     private var columns: [GridItem] {
@@ -18835,8 +18842,8 @@ struct ListsView: View {
         let text = query.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return store.lists }
         return store.lists.filter { list in
-            list.name.localizedCaseInsensitiveContains(text)
-                || list.items.contains { $0.name.localizedCaseInsensitiveContains(text) }
+            list.name.localizedStandardContains(text)
+                || list.items.contains { $0.name.localizedStandardContains(text) }
         }
     }
 
@@ -19032,7 +19039,7 @@ struct ListDetailView: View {
         guard let list else { return [] }
         let text = query.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return list.items }
-        return list.items.filter { $0.name.localizedCaseInsensitiveContains(text) }
+        return list.items.filter { $0.name.localizedStandardContains(text) }
     }
 
     private let columns = [GridItem(.adaptive(minimum: 112), spacing: 12)]
