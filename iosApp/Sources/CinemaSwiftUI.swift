@@ -8700,7 +8700,13 @@ struct DetailView: View {
         }
         .buttonStyle(CinemaPressStyle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(stream.addon). \(stream.title). \(stream.quality ?? "")")
+        // A row with no quality said «… .  » with an empty piece at the end,
+        // which VoiceOver read as a pause before the hint.
+        .accessibilityLabel(
+            [stream.addon, stream.title, stream.quality ?? ""]
+                .filter { !$0.isEmpty }
+                .joined(separator: ". ")
+        )
         .accessibilityHint("تشغيل هذا المصدر")
         .contextMenu {
             Button {
