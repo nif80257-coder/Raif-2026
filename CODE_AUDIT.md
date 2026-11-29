@@ -367,3 +367,19 @@ curl -s <link>/manifest.plist | grep -A1 bundle-version
 
 - `AddonRepository.searchCatalog` لم يعد يُسقط كل قيمة تساوي `"0"`: بحث عن «0» كان يُرسل بلا `search`،
   و`skip=0` لا يُرسل أصلًا لأنه الصفحة الأولى. لم يُترجم.
+
+
+### 14.1 ما أُصلح وتحقّق فعلًا بعد ذلك (البناء ٣٠٠)
+
+جهاز البناء عاد، فما يلي ليس نيّة: كل سطر يحمل مخرَج الأداة الذي يثبته.
+
+| البند | ما جرى | الدليل |
+| --- | --- | --- |
+| صفوف P2P في الواجهة | `AppleStream` صار يحمل `infoHash` و`fileIdx`، و`mapStream` يُعيد صف تورنت بـ`magnet:` و`note = "P2P"`، و`nuvioStreams` يمرّر جواب الهاش بدل إسقاطه. وفي Swift: `StreamChoice.infoHash/fileIdx/isPlayable`، وصفّ Tورنت لا يُشغِّل المشغّل، وكل اختيار «أفضل رابط» صار `isPlayable` لا `externalUrl == nil` | `xcode_build` Release: **BUILT** |
+| `PrivacyInfo.xcprivacy` (§6.1) | ملف جديد + مدخلان في المشروع (مرجع ملف + طور الموارد) | `xcodebuild … -derivedDataPath build/verify`: **BUILD SUCCEEDED**، و`ls CINEMAX.app` يُظهر `PrivacyInfo.xcprivacy`، و`plutil -p` يقرأ `NSPrivacyAccessedAPICategoryUserDefaults (CA92.1)` و`FileTimestamp (C617.1)` و`NSPrivacyTracking = false` |
+| اختبارات Kotlin الجديدة | `SearchableCatalogsTest`, `NuvioStreamOptionTest`, `LatestAddonsTest` | `sh ./gradlew :composeApp:compileTestKotlinIosSimulatorArm64`: **BUILD SUCCESSFUL** (تُرجمت، ولم تُشغَّل: لا محاكي على جهاز البناء) |
+| رابط التثبيت | بناء Release ٣٠٠ وتوقيعه ورفعه | `ipa=200`، و`bundle-version = 300`، و`bundle-identifier = com.cinemax.app` |
+
+ما يبقى مفتوحًا بعد هذا: هدف اختبارات Swift (§9.3)، أدوات المشغّل المكرّرة (§8.2)،
+مفتاح TMDB في UserDefaults لا في الـKeychain (§1.8)، ودلاء `origin` بـ403. ولا شيء منها
+يُدَّعى إصلاحه.

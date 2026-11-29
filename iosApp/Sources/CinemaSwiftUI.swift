@@ -306,8 +306,17 @@ struct StreamChoice: Identifiable, Codable, Hashable {
     var externalUrl: String? = nil
     /// Why this row cannot be played here, shown instead of quietly dropping it.
     var note: String? = nil
+    /// A torrent hash the source answered with, when it has no file this app opens.
+    var infoHash: String? = nil
+    var fileIdx: Int? = nil
 
-    var id: String { url }
+    /// True when this row is a file this app can hand to a player: a page opens in
+    /// the browser, and a torrent waits for an engine this app does not carry.
+    var isPlayable: Bool {
+        externalUrl == nil && !url.isEmpty && !url.hasPrefix("magnet:")
+    }
+
+    var id: String { url.isEmpty ? "p2p:\(infoHash ?? title)" : url }
 }
 
 /// Asks the library where a title stopped, but never waits longer than the
@@ -4663,7 +4672,7 @@ struct PlayerScreen: View {
             // A link that belongs to another app cannot play here, so the roll
             // opens the first link this player can read instead of whatever the
             // addons answered with first.
-            guard let best = streams.first(where: { $0.externalUrl == nil }) else {
+            guard let best = streams.first(where: { $0.isPlayable }) else {
                 switching = false
                 if closeOnFailure { dismiss() } else { episodeError = true }
                 return
@@ -5695,7 +5704,7 @@ struct SystemPlayerScreen: View {
     /// failure never sends the player back to the host that just died.
     private var nextSource: StreamChoice? {
         let candidates = pool.filter {
-            $0.externalUrl == nil && !attempts.contains($0.url) && $0.url != stageURL
+            $0.isPlayable && !attempts.contains($0.url) && $0.url != stageURL
         }
         return candidates.first { CinemaxPrefs.systemReadable($0.url) }
     }
@@ -5784,7 +5793,7 @@ struct SystemPlayerScreen: View {
         let list = episodes
         Task {
             let streams = await CinemaAPI.shared.freshStreams(for: next.id, type: type)
-            let playable = streams.filter { $0.externalUrl == nil }
+            let playable = streams.filter { $0.isPlayable }
             // The next file opens best in the engine that reads its container, and
             // the system player only takes what it plays natively.
             // The next file must be one this engine reads: a container only
@@ -7948,7 +7957,7 @@ struct DetailView: View {
         copied = "جارٍ جلب مصدر \(entry.name)…"
         Task {
             let streams = await CinemaAPI.shared.freshStreams(for: entry.id, type: item.type)
-            guard let best = streams.first(where: { $0.externalUrl == nil }) else {
+            guard let best = streams.first(where: { $0.isPlayable }) else {
                 await MainActor.run { copied = "لا رابط قابل للتنزيل لهذه الحلقة" }
                 return
             }
@@ -8253,8 +8262,8 @@ struct DetailView: View {
                 for: episode?.id ?? item.id,
                 type: item.type
             )
-            let replacement = fresh.first { $0.addon == stream.addon && $0.externalUrl == nil }
-                ?? fresh.first { $0.externalUrl == nil }
+            let replacement = fresh.first { $0.addon == stream.addon && $0.isPlayable }
+                ?? fresh.first { $0.isPlayable }
                 ?? stream
             await MainActor.run {
                 if replacement.url != stream.url {
@@ -8378,9 +8387,10 @@ struct DetailView: View {
             || url.contains("proxy") || url.contains("?proxy") || url.contains("&proxy")
     }
 
-    /// Rows the player may use: a link this app can open, never a page for the browser.
+    /// Rows the player may use: a link this app can open, never a page for the
+    /// browser and never a torrent that waits for an engine it has not got.
     private var playableStreams: [StreamChoice] {
-        filteredStreams.filter { $0.externalUrl == nil }
+        filteredStreams.filter { $0.isPlayable }
     }
 
     private var filteredStreams: [StreamChoice] {
@@ -8766,6 +8776,9 @@ struct DetailView: View {
     private func sourceRow(_ stream: StreamChoice) -> some View {
         Button {
             Haptics.tap()
+            // A torrent row has no file this app can open: it stays a row that
+            // says why, instead of handing the player an empty address.
+            guard stream.isPlayable || stream.externalUrl != nil else { return }
             // A row that only points at a page opens that page, instead of trying to
             // play something that was never a file and failing without a word.
             if let external = stream.externalUrl, let url = URL(string: external) {

@@ -13,6 +13,7 @@
 		C1A0000000000000000000B7 /* nuvio-compat.js in Resources */ = {isa = PBXBuildFile; fileRef = C1A0000000000000000000F3 /* nuvio-compat.js */; };
 		C1A0000000000000000000B8 /* raif-sources.json in Resources */ = {isa = PBXBuildFile; fileRef = C1A0000000000000000000F4 /* raif-sources.json */; };
 		C1A0000000000000000000B9 /* raif2-sources.json in Resources */ = {isa = PBXBuildFile; fileRef = C1A0000000000000000000F5 /* raif2-sources.json */; };
+		C1A0000000000000000000BA /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = C1A0000000000000000000F6 /* PrivacyInfo.xcprivacy */; };
 		C1A0000000000000000000F9 /* CinemaSwiftUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0000000000000000000FA /* CinemaSwiftUI.swift */; };
 		C4D93EAC92A3F41B7EFA2647 /* CINEMAXApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0D3B0BB72171AD456896D23 /* CINEMAXApp.swift */; };
 		D4F52D9CF762AAF93A3907B6 /* MPVPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64A4E8EDDFEC84BEAFAD3243 /* MPVPlayer.swift */; };
@@ -29,6 +30,7 @@
 		C1A0000000000000000000F3 /* nuvio-compat.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "nuvio-compat.js"; sourceTree = "<group>"; };
 		C1A0000000000000000000F4 /* raif-sources.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "raif-sources.json"; sourceTree = "<group>"; };
 		C1A0000000000000000000F5 /* raif2-sources.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "raif2-sources.json"; sourceTree = "<group>"; };
+		C1A0000000000000000000F6 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		C1A0000000000000000000FA /* CinemaSwiftUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CinemaSwiftUI.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -72,6 +74,7 @@
 				C1A0000000000000000000F3 /* nuvio-compat.js */,
 				C1A0000000000000000000F4 /* raif-sources.json */,
 				C1A0000000000000000000F5 /* raif2-sources.json */,
+				C1A0000000000000000000F6 /* PrivacyInfo.xcprivacy */,
 			);
 			path = Sources;
 			sourceTree = "<group>";
@@ -143,6 +146,7 @@
 				C1A0000000000000000000B7 /* nuvio-compat.js in Resources */,
 				C1A0000000000000000000B8 /* raif-sources.json in Resources */,
 				C1A0000000000000000000B9 /* raif2-sources.json in Resources */,
+				C1A0000000000000000000BA /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -87,6 +87,12 @@ data class AppleStream(
     val size: String? = null,
     /** A page or app to open when the addon has no direct link at all. */
     val externalUrl: String? = null,
+    /**
+     * A torrent hash the source answered with, and the file inside it, when it
+     * offers no link this app can open.
+     */
+    val infoHash: String? = null,
+    val fileIdx: Int? = null,
     /** Why a row cannot be played here, shown instead of dropping it silently. */
     val note: String? = null
 )
@@ -787,6 +793,21 @@ class CinemaxAppleBridge {
                 note = "صفحة خارجية"
             )
         }
+        // A torrent answer carries no file this app can open: the row keeps its
+        // hash so the sheet says what the source found, and the player is never
+        // handed a magnet link it cannot read.
+        val hash = stream.infoHash?.trim()?.takeIf { it.isNotBlank() }
+        if (hash != null) {
+            return AppleStream(
+                url = "magnet:?xt=urn:btih:$hash",
+                addon = addonName,
+                title = stream.title ?: stream.name ?: hash,
+                quality = quality,
+                infoHash = hash,
+                fileIdx = stream.fileIdx,
+                note = "P2P"
+            )
+        }
         return null
     }
 
@@ -1121,26 +1142,21 @@ class CinemaxAppleBridge {
             return emptyList()
         }
         failures += report.failures
-        // A provider that answered with a torrent hash only is not hidden: the
-        // sheet says how many answers wait for a torrent engine, instead of those
-        // sources looking like they never answered.
-        val torrentOnly = report.streams.count { option ->
-            option.stream.url.isNullOrBlank() && !option.stream.infoHash.isNullOrBlank()
-        }
-        if (torrentOnly > 0) {
-            failures += "P2P: $torrentOnly رابطًا يحتاج محرّك تورنت"
-        }
         return report.streams.mapNotNull { option ->
-            val url = option.stream.url?.trim()?.takeIf { it.isNotBlank() }
-                ?: return@mapNotNull null
-            if (!url.startsWith("https://") && !url.startsWith("http://")) return@mapNotNull null
+            val stream = option.stream
+            val url = stream.url?.trim()?.takeIf { it.isNotBlank() }
+            val hash = stream.infoHash?.trim()?.takeIf { it.isNotBlank() }
+            if (url == null && hash == null) return@mapNotNull null
             AppleStream(
-                url = url,
+                url = url ?: "magnet:?xt=urn:btih:$hash",
                 addon = option.addonName,
-                title = option.stream.title ?: option.stream.name ?: url,
-                quality = streamBadges(option.stream.name, option.stream.title).firstOrNull(),
-                headers = option.stream.behaviorHints.proxyHeaders?.request ?: emptyMap(),
-                size = sizeLabel(option.stream.behaviorHints)
+                title = stream.title ?: stream.name ?: url ?: hash.orEmpty(),
+                quality = streamBadges(stream.name, stream.title).firstOrNull(),
+                headers = stream.behaviorHints.proxyHeaders?.request ?: emptyMap(),
+                size = sizeLabel(stream.behaviorHints),
+                infoHash = hash,
+                fileIdx = if (hash == null) null else stream.fileIdx,
+                note = if (url == null) "P2P" else null
             )
         }
     }
