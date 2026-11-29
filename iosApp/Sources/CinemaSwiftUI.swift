@@ -19978,7 +19978,18 @@ final class DownloadManager: ObservableObject {
         headers: [String: String] = [:],
         subtitleUrl: String? = nil
     ) {
-        guard URL(string: urlString) != nil else { return }
+        // Only a file over http or https can be downloaded. A magnet or a page
+        // passes `URL(string:)` and then fails in URLSession with "unsupported
+        // URL" after three retries, which is what the download log showed.
+        guard let parsed = URL(string: urlString),
+              let scheme = parsed.scheme?.lowercased(),
+              scheme == "https" || scheme == "http"
+        else {
+            refusal = "هذا الرابط لا يُنزَّل: التنزيل يحتاج ملفًا مباشرًا (http أو https)"
+            EventLog.shared.add("download", "رابط غير قابل للتنزيل: \(title)")
+            Haptics.tap()
+            return
+        }
         if jobs.contains(where: { $0.id == urlString && $0.state == "running" }) { return }
         // A download that cannot fit is refused before it begins, instead of
         // filling the device and stopping every other transfer with it.
