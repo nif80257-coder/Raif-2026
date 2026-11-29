@@ -710,32 +710,23 @@ class CinemaxAppleBridge {
                 val addons = addonStore.load()
                     .filter { AddonCapabilities.supportsStreams(it, type, queryId) && it.name !in offSourceNames() }
                 val failures = mutableListOf<String>()
+                var unplayable = 0
                 val found = coroutineScope {
                     addons.map { addon ->
                         async {
                             try {
-                                withTimeoutOrNull(15_000) {
+                                val streams = withTimeoutOrNull(ADDON_BUDGET_MS) {
                                     repository.loadStreams(addon.manifestUrl, type, queryId)
-                                }?.mapNotNull { stream ->
-                                    val url = stream.url ?: return@mapNotNull null
-                                    // mpv carries its own network stack, so a plain
-                                    // http link plays just as well as an https one.
-                                    if (!url.startsWith("https://") && !url.startsWith("http://")) {
-                                        return@mapNotNull null
-                                    }
-                                    AppleStream(
-                                        url = url,
-                                        addon = addon.name,
-                                        title = stream.title ?: stream.name ?: url,
-                                        quality = streamBadges(stream.name, stream.title).firstOrNull(),
-                                        headers = stream.behaviorHints.proxyHeaders?.request
-                                            ?: emptyMap(),
-                                        size = sizeLabel(stream.behaviorHints)
-                                    )
                                 } ?: run {
                                     failures += "${addon.name}: لا يستجيب"
-                                    emptyList()
+                                    return@async emptyList<AppleStream>()
                                 }
+                                // The same mapping the live list uses, so a page an
+                                // addon offers is listed here too: this path mapped
+                                // its own rows and dropped them without a word.
+                                val mapped = streams.mapNotNull { mapStream(addon.name, it) }
+                                unplayable += streams.size - mapped.size
+                                mapped
                             } catch (error: CancellationException) {
                                 throw error
                             } catch (error: Throwable) {
@@ -746,6 +737,7 @@ class CinemaxAppleBridge {
                     }.awaitAll().flatten()
                 }
                 val fromProviders = nuvioStreams(itemId, type, failures)
+                if (unplayable > 0) failures += torrentOnlyNote(unplayable)
                 // Direct MP4/HLS answers faster than a big MKV, a known CDN is
                 // quicker than someone's home server, and a link routed through a
                 // free public proxy is the slowest of all. The score mixes those
@@ -763,8 +755,8 @@ class CinemaxAppleBridge {
      * Turns one addon stream into what the interface shows. A link points either at a
      * file — the normal case, played here — or at a page the addon wants opened. The
      * second kind is still listed, so a source that only offers a page no longer
-     * vanishes without a word; only a bare torrent, which needs a debrid service
-     * this app does not use, is left out and counted.
+     * vanishes without a word; only a bare torrent — a hash with no file, which
+     * needs a torrent engine this app does not carry — is left out and counted.
      */
     private fun mapStream(
         addonName: String,
@@ -797,6 +789,15 @@ class CinemaxAppleBridge {
         }
         return null
     }
+
+    /**
+     * One line for answers that carry a torrent hash and no file, so the sheet
+     * says how many sources wait for a torrent engine instead of leaving them to
+     * look like a source that found nothing. The app has none, and no debrid
+     * service either: the hash is what a peer-to-peer source did find.
+     */
+    private fun torrentOnlyNote(count: Int): String =
+        "$count رابطًا بلا ملف مباشر (تورنت P2P يحتاج محرّك تورنت)"
 
     /** The order a viewer sees: playable links first, then quality, then the addon. */
     private fun orderStreams(streams: List<AppleStream>): List<AppleStream> =
@@ -920,7 +921,7 @@ class CinemaxAppleBridge {
                 }
                 (workers + providers).forEach { it.cancel() }
                 if (unplayable > 0) {
-                    failures += "$unplayable رابطًا بلا ملف مباشر (تورنت يحتاج خدمة debrid)"
+                    failures += torrentOnlyNote(unplayable)
                 }
                 onDone(snapshot())
             } catch (error: Throwable) {
