@@ -5209,6 +5209,23 @@ struct SystemPlayerScreen: View {
                             if !controlsVisible { showOptions = false }
                         }
                     }
+                    // A double tap on either side jumps the same way the libmpv
+                    // player does, which this screen was missing: the gesture a
+                    // viewer already knows did nothing here.
+                    .highPriorityGesture(
+                        SpatialTapGesture(count: 2)
+                            .onEnded { value in
+                                let width = max(1, CinemaWindow.width)
+                                let step = Double(CinemaxPrefs.seekSeconds) * 2
+                                if value.location.x < width * 0.33 {
+                                    Haptics.tap()
+                                    jump(by: -step)
+                                } else if value.location.x > width * 0.67 {
+                                    Haptics.tap()
+                                    jump(by: step)
+                                }
+                            }
+                    )
             } else {
                 ProgressView().tint(CinemaTheme.accent)
             }
@@ -5435,37 +5452,42 @@ struct SystemPlayerScreen: View {
                     .accessibilityLabel(Text("الوقت المتبقي أو الكامل"))
                 }
                 .environment(\.layoutDirection, .leftToRight)
-                HStack(spacing: 2) {
-                    PlayerActionButton(system: "slider.horizontal.3", title: "خيارات") {
-                        showOptions = true
-                    }
-                    PlayerActionButton(
-                        system: "speedometer",
-                        title: speed == 1 ? "السرعة" : String(format: "%g×", speed),
-                        highlighted: speed != 1
-                    ) {
-                        showOptions = true
-                    }
-                    if !episodes.isEmpty {
-                        PlayerActionButton(system: "rectangle.stack", title: "الحلقات") {
-                            sheet = .episodes
+                // Five chips never fit a phone held upright, and a squeezed row
+                // drew one label over another: the row scrolls instead.
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 2) {
+                        PlayerActionButton(system: "slider.horizontal.3", title: "خيارات") {
+                            showOptions = true
                         }
-                    }
-                    if upNext != nil {
                         PlayerActionButton(
-                            system: "forward.end.fill",
-                            title: "التالي",
-                            highlighted: true
+                            system: "speedometer",
+                            title: speed == 1 ? "السرعة" : String(format: "%g×", speed),
+                            highlighted: speed != 1
                         ) {
-                            if let next = upNext { roll(to: next) }
+                            showOptions = true
                         }
-                    }
-                    if AVPictureInPictureController.isPictureInPictureSupported() {
-                        PlayerActionButton(system: "pip.enter", title: "نافذة") {
-                            CinemaxPictureInPicture.shared.start()
+                        if !episodes.isEmpty {
+                            PlayerActionButton(system: "rectangle.stack", title: "الحلقات") {
+                                sheet = .episodes
+                            }
+                        }
+                        if upNext != nil {
+                            PlayerActionButton(
+                                system: "forward.end.fill",
+                                title: "التالي",
+                                highlighted: true
+                            ) {
+                                if let next = upNext { roll(to: next) }
+                            }
+                        }
+                        if AVPictureInPictureController.isPictureInPictureSupported() {
+                            PlayerActionButton(system: "pip.enter", title: "نافذة") {
+                                CinemaxPictureInPicture.shared.start()
+                            }
                         }
                     }
                 }
+                .frame(height: 50)
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 8)
