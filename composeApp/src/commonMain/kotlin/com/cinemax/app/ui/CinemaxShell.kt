@@ -2146,6 +2146,37 @@ fun CinemaxSettingsScreen(
                 title = "عن التطبيق",
                 summary = "الإصدار وخطة التطوير"
             ) { page = "about" }
+            SettingsEntry(
+                title = "مراجع الهندسة",
+                summary = "ما استُفيد من مراجعة Stremio والمصادر والمشغّل"
+            ) { page = "references" }
+        }
+
+        if (page == "references") SettingsGroup(title = "مراجع الهندسة") {
+            SettingsLabel("docs/Engineering-References.md")
+            Text(
+                "لا تسأل خدمة إلا بما تصرّح به: النوع وبادئة المعرّف يحكمان كل طلب، والطلب خارج التصريح يرجع 404 من مصدر سليم. في هذا التطبيق يحكم ذلك AddonCapabilities.",
+                color = CinemaxPalette.textMuted,
+                fontSize = 12.sp
+            )
+            SettingsLabel("حقول كائن البث عقد")
+            Text(
+                "غياب fileIdx يعني أكبر ملف في التورنت، وnotWebReady يجب أن يُضبط مع proxyHeaders، وvideoHash وvideoSize يخدمان الترجمة، ومصادر Usenet والأرشيف تُسقَط لا تُعرض ثم تفشل.",
+                color = CinemaxPalette.textMuted,
+                fontSize = 12.sp
+            )
+            SettingsLabel("ثلاثة أشياء من طبقة المصادر")
+            Text(
+                "إزالة التكرار بالإصدار لا بالرابط، وعدم عرض إصدار فشل مرة أخرى، وسؤال المصادر الاحتياطية فقط عندما تقصر الأساسية.",
+                color = CinemaxPalette.textMuted,
+                fontSize = 12.sp
+            )
+            SettingsLabel("المشغّل")
+            Text(
+                "libmpv بلا واجهة عرض Metal على iOS فالمسار OpenGL ES، ولا fontconfig تحت libass، والربط ساكن في XCFramework واحد. وعند فشل بناء MPVKit يُقرأ سجل mpv-ios/docs/RESEARCH.md قبل تخمين أي علم.",
+                color = CinemaxPalette.textMuted,
+                fontSize = 12.sp
+            )
         }
 
         if (page == "look") SettingsGroup(title = "المظهر") {
