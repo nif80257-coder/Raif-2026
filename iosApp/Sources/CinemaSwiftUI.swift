@@ -769,7 +769,19 @@ final class CinemaAPI {
         }
         if !report.0.isEmpty {
             CinemaAPI.cacheLock.withLock {
+                // The answer is kept for a minute, and only the newest ones stay:
+                // a long session used to keep every title it ever opened, each with
+                // its whole source list, for as long as the app was running.
                 CinemaAPI.streamCache[key] = (report.0, report.1, Date())
+                if CinemaAPI.streamCache.count > CinemaAPI.streamCacheLimit {
+                    let newest = CinemaAPI.streamCache
+                        .filter { Date().timeIntervalSince($0.value.at) < 60 }
+                        .sorted { $0.value.at < $1.value.at }
+                        .suffix(CinemaAPI.streamCacheLimit)
+                    CinemaAPI.streamCache = Dictionary(
+                        uniqueKeysWithValues: newest.map { ($0.key, $0.value) }
+                    )
+                }
             }
         }
         return report
@@ -778,6 +790,8 @@ final class CinemaAPI {
     /// Answers kept for a minute, keyed by "id|type". Two pages opened at once
     /// read and write it from different tasks, so its own lock guards it.
     nonisolated(unsafe) static var streamCache: [String: (streams: [StreamChoice], failures: [String], at: Date)] = [:]
+    /// How many answers stay at once: each one carries its whole source list.
+    static let streamCacheLimit = 30
     static let cacheLock = NSLock()
 
     func progress() async -> [ProgressItem] {
@@ -1603,7 +1617,14 @@ final class CinemaImageStore {
         }
         do {
             let (data, _) = try await session.data(from: url)
-            guard let image = Self.decode(data, maxPixel: maxPixel) else {
+            // Decoding ran on the caller's actor, which is the main one inside a
+            // grid: every poster that arrived while scrolling was decoded on the
+            // main thread. The wait is the network, and decoding now happens off it.
+            let maxPixel = self.maxPixel
+            let decoded = await Task.detached(priority: .utility) {
+                Self.decode(data, maxPixel: maxPixel)
+            }.value
+            guard let image = decoded else {
                 failed.setObject(Date() as NSDate, forKey: url as NSURL)
                 return nil
             }

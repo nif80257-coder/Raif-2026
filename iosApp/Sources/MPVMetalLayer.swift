@@ -37,8 +37,12 @@ final class MPVMetalLayer: CAMetalLayer {
             if Thread.isMainThread {
                 super.wantsExtendedDynamicRangeContent = newValue
             } else {
-                DispatchQueue.main.sync {
-                    super.wantsExtendedDynamicRangeContent = newValue
+                // mpv writes this from its render thread. A synchronous hop to
+                // the main thread there deadlocks whenever the main thread is
+                // waiting on that same render callback, which is what closing or
+                // switching a video does, so the value lands one runloop later.
+                DispatchQueue.main.async { [weak self] in
+                    self?.wantsExtendedDynamicRangeContent = newValue
                 }
             }
         }

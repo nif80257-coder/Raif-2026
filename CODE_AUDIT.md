@@ -383,3 +383,38 @@ curl -s <link>/manifest.plist | grep -A1 bundle-version
 ما يبقى مفتوحًا بعد هذا: هدف اختبارات Swift (§9.3)، أدوات المشغّل المكرّرة (§8.2)،
 مفتاح TMDB في UserDefaults لا في الـKeychain (§1.8)، ودلاء `origin` بـ403. ولا شيء منها
 يُدَّعى إصلاحه.
+
+
+---
+
+## 15. فحص شامل جديد — أربعة أخطاء حقيقية أُصلحت (البناء ٣٠١)
+
+فحص هذه الجولة بدأ من الأصناف التي تُنتج أخطاءً صامتة: `!!`، `try!`، `GlobalScope`،
+`Thread.sleep`، `runBlocking`، `TODO/FIXME`، `DispatchQueue.main.sync`، الحلقات
+المؤقّتة، والكاشات غير المحدودة. النتائج:
+
+| # | الموضع | الخطأ | الأثر | الإصلاح |
+| --- | --- | --- | --- | --- |
+| 1 | `iosApp/Sources/MPVMetalLayer.swift:40` | `DispatchQueue.main.sync` من خيط عرض mpv | جمود (deadlock) كلما انتظر الخيط الرئيسي نداء العرض نفسه — وهو ما يفعله الإغلاق أو تبديل الفيديو | قفزة غير متزامنة `DispatchQueue.main.async { [weak self] … }`: القيمة تصل دورة runloop واحدة بعدها، ولا جمود |
+| 2 | `CinemaSwiftUI.swift` — `CinemaImageStore.image(for:)` | `CGImageSourceCreateThumbnailAtIndex` كان يعمل على منفّذ المستدعي، وهو الرئيسي داخل الشبكة | كل ملصق يصل أثناء التمرير كان يُفكّ على الخيط الرئيسي: تقطيع في التمرير | الفكّ داخل `Task.detached(priority: .utility)`؛ الانتظار بقي على الشبكة وحدها |
+| 3 | `CinemaSwiftUI.swift` — `CinemaAPI.streamCache` | قاموس ثابت بلا حدّ أعلى: كل عنوان أو حلقة تُفتح تُضاف ولا تُحذف | نموّ ذاكرة في جلسة طويلة، وكل مدخل يحمل قائمة مصادره كاملة | حدّ ٣٠ مدخلًا مع إسقاط الأقدم (والأقدم من دقيقة يُسقط أيضًا) عند كل كتابة |
+| 4 | `composeApp/.../nuvio/NuvioProviderStore.kt` | مفتاح واحد في الإعدادات لكل عنوان يُحلّ TMDB، بلا حد | ملف الإعدادات ينمو بلا سقف (مفتاح لكل عنوان فُتح يومًا) | كل الأرقام في كتلة واحدة `cinemax.nuvio.tmdb.ids.v1` بحدّ ٤٠٠، والأقدم يُسقط، والمفتاح القديم يُحذف عند رؤيته |
+
+دوال صافية جديدة مع اختبارات: `trimmedTmdbIds` و`encodeTmdbIds` و`decodeTmdbIds`
+(`TrimmedTmdbIdsTest`: القصّ، الحدّ صفر، كتابة ثم قراءة، سطر تالف لا يُخمَّن).
+
+### الدليل
+
+- `sh ./gradlew :composeApp:compileKotlinIosSimulatorArm64 :composeApp:compileTestKotlinIosSimulatorArm64`
+  → **BUILD SUCCESSFUL** (بعد خطأ ترجمة حقيقي في محاولة أولى: `MapSerializer` غير متاح في
+  هذه النسخة، فاستُبدل بكتلة نصية واختبار قراءة).
+- `xcode_build` Release → **BUILT** (البناء ٣٠١).
+- `create_device_install_link` أنتج رابطًا، ثم أعاد `curl` عليه **`ipa=410`** (منتهٍ)، ومحاولة
+  إنشاء رابط جديد فشلت بـ`Could not establish connection to build machine`. **لا رابط تثبيت
+  صالحًا في هذه الجولة**؛ نسخة ٣٠٠ السابقة (`MAQreU9JSKMDL3Vb`) هي آخر رابط متحقَّق
+  (`ipa=200`, `bundle-version=300`).
+
+### ما زال مفتوحًا
+
+هدف اختبارات Swift (§9.3)، أدوات المشغّل المكرّرة (§8.2)، مفتاح TMDB في UserDefaults
+لا في الـKeychain (§1.8)، ودلاء `origin` بـ403. لا شيء منها يُدَّعى إصلاحه.
