@@ -127,6 +127,15 @@ enum CinemaWindow {
     static var scale: CGFloat { screen?.nativeScale ?? 3 }
 }
 
+/// The room the player's controls keep from the window's edges. A phone on its
+/// side has the sensor housing and the home bar over both edges, so the 20 pt a
+/// portrait screen needs put the two times under the housing.
+enum PlayerInsets {
+    static var horizontal: CGFloat {
+        CinemaWindow.width > 600 ? 56 : 20
+    }
+}
+
 /// The house palette: Hype's near-black violet field, a raised sheet, a coral
 /// accent and a gold star. The accent and the canvas still come from settings, so
 /// a viewer can recolour the app or go OLED-deep.
@@ -3671,8 +3680,11 @@ struct PlayerScreen: View {
             // The times follow the track, which runs left to right, so the
             // elapsed time sits at the end the film starts from.
             .environment(\.layoutDirection, .leftToRight)
-            HStack(spacing: 2) {
-                PlayerActionButton(system: "captions.bubble", title: "ترجمة وصوت") {
+            // Six chips never fit a phone held upright, and a squeezed row cut
+            // the words («ترجمة وص…»): the row scrolls instead of shrinking.
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 2) {
+                PlayerActionButton(system: "captions.bubble", title: "ترجمة") {
                     openOptions()
                 }
                 PlayerActionButton(
@@ -3718,7 +3730,9 @@ struct PlayerScreen: View {
                     .contentShape(Rectangle())
                 }
                 .accessibilityLabel(Text("المزيد"))
+                }
             }
+            .frame(height: 50)
         }
     }
 
@@ -3904,7 +3918,7 @@ struct PlayerScreen: View {
                 Spacer(minLength: 0)
                 timelineControls
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, PlayerInsets.horizontal)
             .padding(.top, 4)
             .padding(.bottom, 8)
             .opacity(controlsVisible ? 1 : 0)
@@ -5288,7 +5302,7 @@ struct SystemPlayerScreen: View {
                         }
                     }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, PlayerInsets.horizontal)
                 .padding(.top, 4)
                 .opacity(controlsVisible ? 1 : 0)
                 .allowsHitTesting(controlsVisible)
@@ -5489,7 +5503,7 @@ struct SystemPlayerScreen: View {
                 }
                 .frame(height: 50)
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, PlayerInsets.horizontal)
             .padding(.bottom, 8)
             // Pinned to the bottom edge. Without this the block sat in the
             // middle of the window, so the scrubber and the action row were
