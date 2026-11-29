@@ -51,3 +51,13 @@ The shared application uses Kotlin Multiplatform and Compose Multiplatform; the 
 ## Distribution
 
 Development installs are signed through the project's FreeMilk account against a registered iPhone; the build is a Release `iphoneos` archive of `iosApp/iosApp.xcodeproj`, and the install link points at the uploaded `.ipa`. This is not an App Store release, and Apple's device and provisioning limits still apply.
+
+
+## Delivering a build (every project on this device)
+
+A build is always handed over as two things: the install page (`https://build.milq.ai/install/<id>`)
+and the **direct `.ipa` file** (the same link plus `/app.ipa`). Both are quoted only after
+`curl -sIL -o /dev/null -w '%{http_code}' <link>/app.ipa` answered `200` and the manifest's
+`bundle-version` matched the build. Links expire (an older build answered `410` while the newest
+answered `200`), so a link is re-checked before it is given again, and a dying link means a fresh
+build with a fresh link.
