@@ -118,6 +118,26 @@ CINEMAX is an early-stage, Arabic-first iPhone streaming client built with Kotli
 ## Build
 Requirements: macOS with Xcode 16+ and JDK 17+. `iosApp/CINEMAX.xcodeproj` is generated from `iosApp/project.yml` with XcodeGen and kept in the repository as generated output; its "Build CinemaxKit" run script links the static Kotlin framework with the committed Gradle wrapper, so the app can be built without a manual Gradle step (see `iosApp/README.md`). The iOS CI workflow builds the device and simulator frameworks, regenerates the project with XcodeGen, and packages unsigned Simulator and iPhone `.app` outputs. The iPhone output is not signed and is not directly installable or distributable.
 
+## Delivering a build
+
+Every build handed to the owner is delivered the same way, in this project and in the other
+projects on this device:
+
+1. **The install page** — `https://build.milq.ai/install/<id>` — for installing straight from Safari.
+2. **The direct `.ipa` file** — the same link plus `/app.ipa` — which is the file itself, for
+   Xcode's Devices window, Apple Configurator or a signing app.
+
+Both are sent only after they are checked, and the check is the evidence that is quoted with them:
+
+```sh
+curl -sIL -o /dev/null -w 'ipa=%{http_code} size=%{size_download}\n' <link>/app.ipa
+curl -s <link>/manifest.plist | grep -A1 bundle-version
+```
+
+Links expire: two builds from 29 November answered `410` a few hours after they were made while the
+newest answered `200`, so a link is never resent as "the current one" without checking it again,
+and a fresh build with a fresh link is the answer when a link has died.
+
 ## Optional signed iOS release
 
 A manual workflow named **iOS signed release** is available under GitHub Actions. It archives the iPhone app and exports an App Store Connect IPA when the repository has these GitHub Actions secrets configured:
