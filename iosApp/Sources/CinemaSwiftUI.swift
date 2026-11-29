@@ -1411,6 +1411,25 @@ enum CuratedSources {
             url: "https://raw.githubusercontent.com/flavasava2022/Nuvio-providers/main/manifest.json",
             note: "مزوّد عربي وإنجليزي (عربي أولًا)",
             isRepository: true
+        ),
+        Source(
+            // Thirty providers, every one answering with an http link or an
+            // HLS playlist: Kisskh, 4KHDHub, HDHub4u, MovieBox, ShowBox,
+            // VidSrc, VidLink and the rest. No debrid, no account.
+            id: "michat88",
+            name: "Michat88 Repo",
+            url: "https://raw.githubusercontent.com/michat88/nuvio-providers/main/manifest.json",
+            note: "٣٠ مزوّدًا مجانيًا — آسيوي وهندي وبث مباشر",
+            isRepository: true
+        ),
+        Source(
+            // Three providers, all direct http or mkv: MoviesDrive, HiAnime
+            // and XDMovies.
+            id: "phisher",
+            name: "Phisher's Repo",
+            url: "https://raw.githubusercontent.com/TechEnthusiast47/phisher-nuvio-providers/main/manifest.json",
+            note: "ثلاثة مزوّدين مجانيين — أفلام وأنمي بجودة عالية",
+            isRepository: true
         )
     ]
 
