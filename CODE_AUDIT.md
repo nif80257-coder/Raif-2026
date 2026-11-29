@@ -418,3 +418,27 @@ curl -s <link>/manifest.plist | grep -A1 bundle-version
 
 هدف اختبارات Swift (§9.3)، أدوات المشغّل المكرّرة (§8.2)، مفتاح TMDB في UserDefaults
 لا في الـKeychain (§1.8)، ودلاء `origin` بـ403. لا شيء منها يُدَّعى إصلاحه.
+
+
+---
+
+## 16. الجولة الختامية: هدف اختبارات Swift، وفحص تحذيرات البناء (البناء ٣٠١)
+
+| البند | ما جرى | الدليل |
+| --- | --- | --- |
+| **§9.3 هدف اختبارات Swift** | أُضيف `CINEMAXTests` في `iosApp/project.yml` (نوع `bundle.unit-test`، مصدره `iosApp/Tests`)، وأُعيد توليد المشروع بـ`xcodegen 2.46.0` بدل تعديل `project.pbxproj` يدويًا. أول اختبار: `StreamChoiceTests` يثبّت متى يكون الصف قابلًا للتشغيل (ملف)، ومتى لا (صفحة، `magnet:`، فارغ)، وأن هوية صفوف التورنت متمايزة | `xcodebuild … build-for-testing` → **TEST BUILD SUCCEEDED**، و`xcodebuild -list` يُظهر الهدفين `CINEMAX` و`CINEMAXTests`. **لم تُشغَّل** الاختبارات: لا محاكي على جهاز البناء (`simctl list devices available` فارغ) |
+| **§6.1 بقي مُصلحًا بعد التوليد** | المشروع صار مشتقًا من `project.yml`، و`PrivacyInfo.xcprivacy` فيه من `sources: Sources` لا من تعديل يدوي | `ls CINEMAX.app` بعد التوليد والبناء يُظهر `PrivacyInfo.xcprivacy` |
+| `InAppBrowser.ios.kt:44` | شرط دائم الصحة (`NSURL(string:)` لا يُرجع عدمًا في هذه السلسلة) | أُزيل الشرط؛ `compileKotlinIosSimulatorArm64` نجح |
+| تحذيرات Swift | لا تحذير واحد من شيفرة التطبيق أو الاختبارات؛ كل ما ظهر هو `… was built for newer 'iOS-simulator' version (17.5) than being linked (16.0)` من أطر MPVKit/FFmpeg الجاهزة، ورفع هدف النشر إلى ١٧ يُسقط دعم iOS 16.1 المعلن | `xcodebuild … 2>&1 \| grep -E "warning:\|error:"` |
+| تحذيرات Kotlin | أربعة تحذيرات `LocalClipboardManager` (مهجور) في `App.kt` و`CinemaxShell.kt` — كلها في واجهة Compose التي لا تُعرض (النافذة لـSwiftUI، `CINEMAXApp.swift:191`)؛ البديل الجديد `LocalClipboard` بواجهة معلّقة (suspend) ويحتاج تحويل نداءات الـlambda | `sh ./gradlew :composeApp:compileKotlinIosSimulatorArm64 --rerun-tasks` |
+
+**رابط التثبيت للبناء ٣٠١ متحقَّق:** `ipa=200`، `bundle-version = 301`، `com.cinemax.app`
+(<https://build.milq.ai/install/BWEnXDBdfkMvMJVo>).
+
+**ما يبقى، ولماذا لم يُنفَّذ الآن:**
+
+1. **§8.2 أدوات المشغّل مكرّرة بين `PlayerScreen` و`SystemPlayerScreen`** — إعادة هيكلة مشغّل واحد
+   بمحرّك كمعامل؛ تغيير كبير لا يمكن التحقق من سلوكه بلا تشغيل على جهاز.
+2. **§1.8 مفتاح TMDB في UserDefaults لا Keychain** — كتابة Keychain في Kotlin/Native تحتاج
+   cinterop (`SecItemAdd`/`SecItemCopyMatching`) لا يمكن التحقق من سلوكها إلا على جهاز؛ كتابتها
+   بلا اختبار تخاطر بمفتاح لا يُحفظ، وهو أسوأ من الحال اليوم. تحتاج جولة على جهاز حقيقي.

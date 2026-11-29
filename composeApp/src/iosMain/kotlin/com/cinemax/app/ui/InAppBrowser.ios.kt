@@ -35,13 +35,15 @@ actual fun InAppBrowser(url: String, onUrl: (String) -> Unit, modifier: Modifier
     val currentOnUrl by rememberUpdatedState(onUrl)
     delegate.onUrl = { address -> currentOnUrl(address) }
     val webView = remember(url) {
+        // NSURL(string:) answers a URL for this address in this toolchain, so the
+        // old null check here was always true and never protected anything.
         val parsed = NSURL(string = url)
         WKWebView(
             frame = CGRectZero.readValue(),
             configuration = WKWebViewConfiguration()
         ).apply {
             navigationDelegate = delegate
-            if (parsed != null) loadRequest(NSURLRequest(uRL = parsed))
+            loadRequest(NSURLRequest(uRL = parsed))
         }
     }
     DisposableEffect(webView) {

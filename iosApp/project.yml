@@ -83,5 +83,19 @@ targets:
             KOTLIN_BUILD=Debug
           fi
           sh ./gradlew --no-daemon ":composeApp:link${KOTLIN_BUILD}FrameworkIos${TARGET}"
+  # The app's own tests: pure logic only, no simulator needed to compile them.
+  CINEMAXTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: CINEMAX
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.cinemax.app.tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+        IPHONEOS_DEPLOYMENT_TARGET: "16.0"
     scheme:
-      testTargets: []
+      testTargets: [CINEMAXTests]
