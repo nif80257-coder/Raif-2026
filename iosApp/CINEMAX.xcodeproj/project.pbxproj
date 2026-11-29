@@ -14,6 +14,7 @@
 		C1A0000000000000000000B8 /* raif-sources.json in Resources */ = {isa = PBXBuildFile; fileRef = C1A0000000000000000000F4 /* raif-sources.json */; };
 		C1A0000000000000000000B9 /* raif2-sources.json in Resources */ = {isa = PBXBuildFile; fileRef = C1A0000000000000000000F5 /* raif2-sources.json */; };
 		C1A0000000000000000000BA /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = C1A0000000000000000000F6 /* PrivacyInfo.xcprivacy */; };
+		A1A0000000000000000000A4 /* StreamChoiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1A0000000000000000000A5 /* StreamChoiceTests.swift */; };
 		C1A0000000000000000000F9 /* CinemaSwiftUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0000000000000000000FA /* CinemaSwiftUI.swift */; };
 		C4D93EAC92A3F41B7EFA2647 /* CINEMAXApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0D3B0BB72171AD456896D23 /* CINEMAXApp.swift */; };
 		D4F52D9CF762AAF93A3907B6 /* MPVPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64A4E8EDDFEC84BEAFAD3243 /* MPVPlayer.swift */; };
@@ -31,6 +32,8 @@
 		C1A0000000000000000000F4 /* raif-sources.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "raif-sources.json"; sourceTree = "<group>"; };
 		C1A0000000000000000000F5 /* raif2-sources.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "raif2-sources.json"; sourceTree = "<group>"; };
 		C1A0000000000000000000F6 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		A1A0000000000000000000A5 /* StreamChoiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamChoiceTests.swift; sourceTree = "<group>"; };
+		A1A0000000000000000000A2 /* CINEMAXTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CINEMAXTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		C1A0000000000000000000FA /* CinemaSwiftUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CinemaSwiftUI.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -50,6 +53,7 @@
 			isa = PBXGroup;
 			children = (
 				57F344966DD3C7F14CCE25C7 /* CINEMAX.app */,
+				A1A0000000000000000000A2 /* CINEMAXTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -58,6 +62,7 @@
 			isa = PBXGroup;
 			children = (
 				B9F08838951138CA54DA189C /* Sources */,
+				A1A0000000000000000000A6 /* Tests */,
 				113854C1A1D1099C0B0B663F /* Products */,
 			);
 			sourceTree = "<group>";
@@ -77,6 +82,14 @@
 				C1A0000000000000000000F6 /* PrivacyInfo.xcprivacy */,
 			);
 			path = Sources;
+			sourceTree = "<group>";
+		};
+		A1A0000000000000000000A6 /* Tests */ = {
+			isa = PBXGroup;
+			children = (
+				A1A0000000000000000000A5 /* StreamChoiceTests.swift */,
+			);
+			path = Tests;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -102,6 +115,22 @@
 			productName = CINEMAX;
 			productReference = 57F344966DD3C7F14CCE25C7 /* CINEMAX.app */;
 			productType = "com.apple.product-type.application";
+		};
+		A1A0000000000000000000A1 /* CINEMAXTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A1A0000000000000000000AB /* Build configuration list for PBXNativeTarget "CINEMAXTests" */;
+			buildPhases = (
+				A1A0000000000000000000A3 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A1A0000000000000000000A8 /* PBXTargetDependency */,
+			);
+			name = CINEMAXTests;
+			productName = CINEMAXTests;
+			productReference = A1A0000000000000000000A2 /* CINEMAXTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
 		};
 /* End PBXNativeTarget section */
 
@@ -132,6 +161,7 @@
 			projectRoot = "";
 			targets = (
 				C4DA2EDC02EF28EE9884F253 /* CINEMAX */,
+				A1A0000000000000000000A1 /* CINEMAXTests */,
 			);
 		};
 /* End PBXProject section */
@@ -186,7 +216,33 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A1A0000000000000000000A3 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A1A0000000000000000000A4 /* StreamChoiceTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A1A0000000000000000000A8 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C4DA2EDC02EF28EE9884F253 /* CINEMAX */;
+			targetProxy = A1A0000000000000000000A7 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin PBXContainerItemProxy section */
+		A1A0000000000000000000A7 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 2A221B565FE3502F7EF21A84 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C4DA2EDC02EF28EE9884F253;
+			remoteInfo = CINEMAX;
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin XCBuildConfiguration section */
 		0F30F2CCE8C972E13534FEC9 /* Release */ = {
@@ -256,7 +312,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 301;
+				CURRENT_PROJECT_VERSION = 302;
 				DEAD_CODE_STRIPPING = NO;
 				ENABLE_BITCODE = NO;
 				FRAMEWORK_SEARCH_PATHS = (
@@ -361,7 +417,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 301;
+				CURRENT_PROJECT_VERSION = 302;
 				DEAD_CODE_STRIPPING = NO;
 				ENABLE_BITCODE = NO;
 				FRAMEWORK_SEARCH_PATHS = (
@@ -393,6 +449,54 @@
 			};
 			name = Debug;
 		};
+		A1A0000000000000000000A9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../composeApp/build/bin/iosArm64/$(KOTLIN_FRAMEWORK_FLAVOR)Framework",
+				);
+				"FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]" = "$(SRCROOT)/../composeApp/build/bin/iosArm64/$(KOTLIN_FRAMEWORK_FLAVOR)Framework";
+				"FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(SRCROOT)/../composeApp/build/bin/iosSimulatorArm64/$(KOTLIN_FRAMEWORK_FLAVOR)Framework";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				KOTLIN_FRAMEWORK_FLAVOR = debug;
+				OTHER_LDFLAGS = "$(inherited) -ObjC -framework CinemaxKit";
+				PRODUCT_BUNDLE_IDENTIFIER = com.cinemax.app.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/CINEMAX.app/CINEMAX";
+			};
+			name = Debug;
+		};
+		A1A0000000000000000000AA /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../composeApp/build/bin/iosArm64/$(KOTLIN_FRAMEWORK_FLAVOR)Framework",
+				);
+				"FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]" = "$(SRCROOT)/../composeApp/build/bin/iosArm64/$(KOTLIN_FRAMEWORK_FLAVOR)Framework";
+				"FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(SRCROOT)/../composeApp/build/bin/iosSimulatorArm64/$(KOTLIN_FRAMEWORK_FLAVOR)Framework";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				KOTLIN_FRAMEWORK_FLAVOR = release;
+				OTHER_LDFLAGS = "$(inherited) -ObjC -framework CinemaxKit";
+				PRODUCT_BUNDLE_IDENTIFIER = com.cinemax.app.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/CINEMAX.app/CINEMAX";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -410,6 +514,15 @@
 			buildConfigurations = (
 				B14C5C1DCB6323904D2216F5 /* Debug */,
 				125CE42CDCBB2164E239681D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		A1A0000000000000000000AB /* Build configuration list for PBXNativeTarget "CINEMAXTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A1A0000000000000000000A9 /* Debug */,
+				A1A0000000000000000000AA /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

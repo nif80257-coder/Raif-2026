@@ -442,3 +442,27 @@ curl -s <link>/manifest.plist | grep -A1 bundle-version
 2. **§1.8 مفتاح TMDB في UserDefaults لا Keychain** — كتابة Keychain في Kotlin/Native تحتاج
    cinterop (`SecItemAdd`/`SecItemCopyMatching`) لا يمكن التحقق من سلوكها إلا على جهاز؛ كتابتها
    بلا اختبار تخاطر بمفتاح لا يُحفظ، وهو أسوأ من الحال اليوم. تحتاج جولة على جهاز حقيقي.
+
+
+### 16.1 تصحيح: الهدف صار في ملف المشروع المحفوظ (البناء ٣٠٢)
+
+توليد المشروع بـ`xcodegen` جرى على جهاز البناء وحده: جهاز البناء يستقبل ملفات المشروع ولا يعيدها،
+فما كتبه التوليد لم يصل إلى المستودع. لذلك كُتب هدف `CINEMAXTests` في `project.pbxproj` المحفوظ
+يدويًا (هدف `bundle.unit-test`، طور مصادر، اعتماد على `CINEMAX` عبر `PBXContainerItemProxy`،
+قائمتا إعدادات، وعنصر في `Testables` داخل المخطط)، وبقي `project.yml` يصفه ليكون التوليد القادم مطابقًا.
+
+أول محاولة بناء للاختبارات فشلت فعلًا:
+
+```
+error: Unable to resolve module dependency: 'CinemaxKit' (in target 'CINEMAXTests')
+```
+
+لأن وحدة التطبيق تستورد إطار Kotlin، فهدف الاختبار يحتاج مسارات البحث نفسها و`-framework CinemaxKit`
+لقراءة واجهة التطبيق. بعد إضافتها:
+
+- `xcodebuild -list` → الهدفان `CINEMAX` و`CINEMAXTests`.
+- `xcodebuild … build-for-testing` → **TEST BUILD SUCCEEDED** بملف المشروع المحفوظ نفسه.
+- الاختبارات **لم تُشغَّل**: `xcrun simctl list devices available` فارغ على جهاز البناء.
+
+**البناء ٣٠٢:** Release بُني، والرابط متحقَّق: `ipa=200`، `bundle-version = 302`، `com.cinemax.app`
+(<https://build.milq.ai/install/bk0udR70XtvwT74j>).
