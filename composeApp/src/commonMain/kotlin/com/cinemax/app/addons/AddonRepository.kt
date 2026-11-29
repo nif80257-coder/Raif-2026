@@ -58,13 +58,17 @@ class AddonRepository(
         query: String,
         skip: Int = 0
     ): List<StremioMetaPreview> {
-        require(query.isNotBlank()) { "Search query cannot be blank" }
+        val trimmed = query.trim()
+        require(trimmed.isNotEmpty()) { "Search query cannot be blank" }
         require(skip >= 0) { "Skip cannot be negative" }
-        return loadCatalog(
-            manifestUrl, type, catalogId,
-            mapOf("search" to query.trim(), "skip" to skip.toString())
-                .filterValues { it != "0" }
-        )
+        // Only the arguments the request really carries: dropping every value equal
+        // to "0" used to drop a search for "0" as well, and `skip=0` means the
+        // first page, which the protocol defaults to anyway.
+        val extra = buildMap {
+            put("search", trimmed)
+            if (skip > 0) put("skip", skip.toString())
+        }
+        return loadCatalog(manifestUrl, type, catalogId, extra)
     }
 
     suspend fun loadMeta(manifestUrl: String, type: String, mediaId: String): StremioMeta? {
