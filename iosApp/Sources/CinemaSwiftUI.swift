@@ -10620,9 +10620,12 @@ struct CinemaRootView: View {
             await LibraryModel.shared.load()
             // A paid service or a proxy behind an installed source is not free:
             // it is removed once, before the free set is offered, so the list
-            // holds only what plays over http or peer-to-peer.
-            if !UserDefaults.standard.bool(forKey: "cinemax.free.v1") {
-                UserDefaults.standard.set(true, forKey: "cinemax.free.v1")
+            // holds only what plays over http or peer-to-peer. The version is part
+            // of the key: a source a later build retires is removed on an install
+            // that already ran the earlier one, which a single flag skipped for
+            // good (the three retired today would never have left).
+            if !UserDefaults.standard.bool(forKey: "cinemax.free.v2") {
+                UserDefaults.standard.set(true, forKey: "cinemax.free.v2")
                 await CuratedSources.removeUnfree()
             }
             // First launch: the free set is offered once, and an addon the viewer

@@ -17,6 +17,8 @@ import com.cinemax.app.nuvio.TmdbIdResolver
 import com.cinemax.app.nuvio.createNuvioHttpClient
 import com.cinemax.app.nuvio.createNuvioScriptRuntime
 import com.cinemax.app.nuvio.nuvioSourcesFrom
+import com.cinemax.app.nuvio.NuvioMediaIds
+import com.cinemax.app.nuvio.NuvioUrls
 import com.cinemax.app.nuvio.runsOnIos
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
@@ -120,11 +122,14 @@ data class AppleDetail(
  * knowledge of the Kotlin model types. Every call answers on the main thread.
  */
 /**
- * How many Nuvio providers a single source fetch runs. Their scripts are
- * evaluated on the main thread, so this number is what decides whether the list
- * appears at once or after a freeze of many seconds.
+ * How many Nuvio providers one source fetch runs. Their scripts run off the main
+ * thread, four at a time, and the batch moves on at every fetch, so this is the
+ * budget of one fetch rather than the set that is ever asked.
  */
-private const val MAX_PROVIDERS_PER_FETCH = 6
+private const val MAX_PROVIDERS_PER_FETCH = 20
+
+/** Where the next fetch starts in the provider list, so every one gets a turn. */
+private const val PROVIDER_ROTATION_KEY = "cinemax.providerRotation"
 
 class CinemaxAppleBridge {
 
@@ -1073,26 +1078,37 @@ class CinemaxAppleBridge {
                         )
                     }
             }
-            // Two repositories carry the same provider under the same id, so the
-            // first copy answers a title and the second is not run for it again.
-            .distinctBy { it.descriptor.id }
+            // The same script is offered once, but two repositories that each
+            // carry their own provider under the same id are both asked: keying
+            // on the id alone dropped a whole repository whose one provider
+            // shares a name with another (MovieBox lives in three of them).
+            .distinctBy { provider ->
+                NuvioUrls.resolve(provider.repository.manifestUrl, provider.descriptor.filename)
+                    ?: provider.providerKey
+            }
         // A provider the viewer switched off is never asked, so it costs no time.
-        // Each provider's script runs on the main thread, so ninety of them was a
-        // freeze of many seconds before a single link appeared; the first twelve
-        // enabled ones are asked here, and the rest stay for the viewer to pick.
-        val active = providers
-            .filter { it.displayName !in offSourceNames() }
-            .take(MAX_PROVIDERS_PER_FETCH)
+        val active = rotateProviders(
+            providers.filter { it.displayName !in offSourceNames() }
+        )
         if (active.isEmpty()) return emptyList()
         val (season, episode) = seasonEpisodeOf(itemId, type)
+        // Providers take a TMDB id. Without a key an IMDb id is handed over as it
+        // is, so the sheet says why a provider may answer nothing once, instead
+        // of leaving a page of provider failures for the viewer to guess at.
+        if (nuvioStore.loadTmdbApiKey().isBlank() &&
+            NuvioMediaIds.explicitTmdbId(itemId) == null &&
+            itemId.startsWith("tt")
+        ) {
+            failures += "Nuvio: أضف مفتاح TMDB المجاني — المعرّف يُمرَّر IMDb كما هو"
+        }
+        // The resolver answers a request rather than null: without a key it hands
+        // the id over as it is, so this only fails on an unexpected throw.
         val request = try {
             tmdbResolver.request(itemId, type, season, episode)
         } catch (error: CancellationException) {
             throw error
         } catch (_: Throwable) {
-            null
-        } ?: run {
-            failures += "Nuvio: تعذر تحويل المعرّف إلى TMDB (أضف مفتاح TMDB)"
+            failures += "Nuvio: تعذر تحويل المعرّف إلى TMDB"
             return emptyList()
         }
         val report = try {
@@ -1104,8 +1120,18 @@ class CinemaxAppleBridge {
             return emptyList()
         }
         failures += report.failures
+        // A provider that answered with a torrent hash only is not hidden: the
+        // sheet says how many answers wait for a torrent engine, instead of those
+        // sources looking like they never answered.
+        val torrentOnly = report.streams.count { option ->
+            option.stream.url.isNullOrBlank() && !option.stream.infoHash.isNullOrBlank()
+        }
+        if (torrentOnly > 0) {
+            failures += "P2P: $torrentOnly رابطًا يحتاج محرّك تورنت"
+        }
         return report.streams.mapNotNull { option ->
-            val url = option.stream.url ?: return@mapNotNull null
+            val url = option.stream.url?.trim()?.takeIf { it.isNotBlank() }
+                ?: return@mapNotNull null
             if (!url.startsWith("https://") && !url.startsWith("http://")) return@mapNotNull null
             AppleStream(
                 url = url,
@@ -1116,6 +1142,24 @@ class CinemaxAppleBridge {
                 size = sizeLabel(option.stream.behaviorHints)
             )
         }
+    }
+
+    /**
+     * The next [MAX_PROVIDERS_PER_FETCH] providers, starting where the last fetch
+     * stopped. The place is kept in the app's own defaults, so every enabled
+     * provider is asked within a few titles instead of the ones past the batch
+     * never being asked at all.
+     */
+    private fun rotateProviders(providers: List<NuvioProviderEntry>): List<NuvioProviderEntry> {
+        if (providers.isEmpty()) return emptyList()
+        val defaults = NSUserDefaults.standardUserDefaults
+        val stored = defaults.integerForKey(PROVIDER_ROTATION_KEY).toInt()
+        val start = ((stored % providers.size) + providers.size) % providers.size
+        defaults.setInteger(
+            (start + MAX_PROVIDERS_PER_FETCH).toLong(),
+            PROVIDER_ROTATION_KEY
+        )
+        return (providers.drop(start) + providers.take(start)).take(MAX_PROVIDERS_PER_FETCH)
     }
 
     /** Season and episode numbers carried at the end of an id, when it has them. */
