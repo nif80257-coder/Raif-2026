@@ -1430,6 +1430,26 @@ enum CuratedSources {
             url: "https://raw.githubusercontent.com/TechEnthusiast47/phisher-nuvio-providers/main/manifest.json",
             note: "ثلاثة مزوّدين مجانيين — أفلام وأنمي بجودة عالية",
             isRepository: true
+        ),
+        Source(
+            // Twelve providers, every one an http or HLS link: FaselHD
+            // (عربي), NetMirror for Netflix, Prime and Disney, VidLink,
+            // VidEasy, Streamflix and the rest.
+            id: "lionden",
+            name: "LionDen Repo",
+            url: "https://raw.githubusercontent.com/lions-can-code-everyday/Nuvio-Providers/main/manifest.json",
+            note: "١٢ مزوّدًا مجانيًا — منها FaselHD العربي وNetflix وPrime",
+            isRepository: true
+        ),
+        Source(
+            // Nineteen providers: MovieBox, HDHub4u, KissKH, Cinejoy,
+            // 321movies and the anime and Turkish drama sites. Direct links
+            // only, no debrid and no account.
+            id: "khoo",
+            name: "Khoo Repo",
+            url: "https://raw.githubusercontent.com/KhooLy/nuvio-providers/master/manifest.json",
+            note: "١٩ مزوّدًا مجانيًا — MovieBox وKissKH وأنمي ودراما",
+            isRepository: true
         )
     ]
 
