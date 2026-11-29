@@ -276,3 +276,70 @@ Every High finding above was opened and read at the cited lines before it was wr
 - **§4.1** — `xcodebuild -scheme CINEMAX -configuration Debug build 2>&1 | grep -E "warning:|error:"` returns nothing for Swift sources.
 
 If any finding does not reproduce at its line, the line has moved: search for the symbol named in the entry.
+
+
+---
+
+## 13. وضع طبقة المصادر بعد جولة ٢٩ نوفمبر ٢٠٢٦ (البناء ٣٠٠)
+
+**لا شيء في هذا القسم مُترجَم أو مبنيّ أو مُشغَّل.** جهاز البناء لم يستجب في ثلاث محاولات
+(`Could not establish connection to build machine`)، فما يلي مكتوب بالقراءة فقط. البناء ٢٩٩ هو آخر
+بناء مُثبَت (الرابط `build.milq.ai/install/1k8iwh-opkS8wRGr` تحقّق منه `ipa=200` و`bundle-version=299`).
+
+### 13.1 مُغيَّر في الكود، غير مُتحقَّق منه بالبناء
+
+| الموضع | التغيير |
+| --- | --- |
+| `composeApp/.../addons/AddonSearch.kt` (`searchableCatalogs`) | البحث يقرأ `extraSupported`/`extraRequired` كما يقرأ `extra` |
+| `composeApp/.../nuvio/NuvioModels.kt` (`NuvioStream`) | حقلان `infoHash` و`fileIdx` |
+| `composeApp/.../nuvio/IosNuvioScriptRuntime.kt` | جواب التورنت يُقبل؛ أربعة خيوط بدل خيط واحد |
+| `composeApp/.../nuvio/NuvioSources.kt` (`nuvioStreamOption`) | دالة صافية تُبقي الهاش ورقم الملف |
+| `composeApp/.../nuvio/NuvioProviderClient.kt` | `Mutex` حول `scriptCache`، و`clearScriptCache` صارت `suspend` |
+| `composeApp/src/iosMain/.../AppleBridge.kt` | إزالة التكرار بالسكربت لا بالمعرّف؛ ٢٠ مزوّدًا مع تدوير؛ عدّ إجابات P2P؛ سطر مفتاح TMDB؛ إزالة فرع ميت |
+| `iosApp/Sources/CinemaSwiftUI.swift` | `retiredUrls` لثلاثة مصادر ميتة، وعلم التنظيف `cinemax.free.v2` |
+| `composeApp/src/commonTest/...` | `SearchableCatalogsTest`, `NuvioStreamOptionTest` |
+
+### 13.2 مُتحقَّق فعلًا (curl على جهاز البناء، لا التطبيق)
+
+| المصدر | الجواب لفيلم `tt0111161` |
+| --- | --- |
+| Torrentio | ٥٠٠ `infoHash`، صفر روابط |
+| TorrentsDB | ٩٦ `infoHash`، صفر روابط |
+| TorrentClaw | ١٥ `infoHash`، صفر روابط |
+| PlavioHD | ٣٤ رابطًا over https |
+| PencariMovie | ١٠٠ رابط (بعد `-L`) |
+| Muvibox | ١ رابط (عبر proxied host) |
+| Yukistreams | ١ رابط |
+| MediaFusion | `{"streams":[]}` لعنوانين |
+| CineTorrent | `{"streams":[]}` لعنوانين |
+| StreamAR | `http=000`، المضيف لا يرد |
+
+مستودعات Nuvio: `lions-can-code-everyday` ١٢ مزوّدًا، `KhooLy` ١٩، `ArabibZ` ١، `SA7ANI` ٥٦ (لم يُضف:
+طلب لكل عنوان)، وكلها قرأت مانيفستها الحيّ بلا ذكر debrid.
+
+### 13.3 ما زال مفتوحًا ولا يُدَّعى إصلاحه
+
+- **§6.1** لا `PrivacyInfo.xcprivacy` — يحتاج ملفًا جديدًا في هدف التطبيق (تغيير مشروع).
+- **§9.3** لا هدف اختبارات Swift — تغيير مشروع.
+- **§8.2** أدوات المشغّل مكرّرة بين المشغّلين.
+- **§8.4** أزرار بلا نصّ بديل.
+- **§7.4** libmpv يُستقصى مرتين.
+- **صفوف P2P لا تصل إلى واجهة Swift:** `AppleStream` بلا `infoHash`، والجسر يُسقط الصف الذي بلا رابط؛
+  يُذكر عددها في أسباب الشاشة فقط. نقلها إلى الواجهة يحتاج حقلًا في النموذج وموضعًا في الصف.
+- **مفتاح TMDB** لازم لكل مزوّد Nuvio (أو تمرير IMDb كما هو)، والتنبيه في الشاشة هو كل ما أُضيف.
+
+### 13.4 كيف يُتحقَّق من كل هذا حين يعود جهاز البناء
+
+```sh
+sh ./gradlew :composeApp:compileKotlinIosSimulatorArm64 :composeApp:compileTestKotlinIosSimulatorArm64 --console=plain
+```
+
+ثم `xcode_build` (Release, `iosApp/CINEMAX.xcodeproj`, scheme `CINEMAX`)، ثم `create_device_install_link`،
+ثم التحقق من الرابط:
+
+```sh
+curl -sIL -o /dev/null -w 'ipa=%{http_code}\n' <link>/app.ipa
+curl -s <link>/manifest.plist | grep -A1 bundle-version
+```
+
+حتى تُنفَّذ هذه الأوامر، سطور ١٣.١ هي نوايا مُدقَّقة بالقراءة فقط، لا إصلاحات مُثبتة.
