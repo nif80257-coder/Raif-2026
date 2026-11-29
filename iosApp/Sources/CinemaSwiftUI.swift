@@ -1277,7 +1277,10 @@ final class CinemaAPI {
 /// hands out links to legal services, Nuvio Streams answers 404 from its own
 /// manifest host, and WebStreamr answers with a "deprecated" page. All three are
 /// gone on purpose, and a source installed by an earlier build is removed by
-/// `removeUnfree()` when it sits behind a debrid account or a proxy.
+/// `removeUnfree()` when it sits behind a debrid account or a proxy. Checked
+/// again on 29 November 2026: StreamAR's host stopped answering altogether, and
+/// MediaFusion and CineTorrent answered an empty list for two titles asked with
+/// no configuration, so all three left the set too.
 enum CuratedSources {
     struct Source: Identifiable {
         let id: String
@@ -1296,13 +1299,6 @@ enum CuratedSources {
             isRepository: false
         ),
         Source(
-            id: "streamar",
-            name: "StreamAR",
-            url: "https://2ecbbd610840-stremio-ar.baby-beamup.club/manifest.json",
-            note: "روابط عربية مباشرة: أكوام و wecima",
-            isRepository: false
-        ),
-        Source(
             id: "opensubtitles",
             name: "OpenSubtitles v3",
             url: "https://opensubtitles-v3.strem.io/manifest.json",
@@ -1314,13 +1310,6 @@ enum CuratedSources {
             name: "TorrentsDB",
             url: "https://torrentsdb.com/eyJsYW5ndWFnZSI6WyJhcmFiaWMiXX0=/manifest.json",
             note: "P2P مجاني — تورنتات عربية أولًا",
-            isRepository: false
-        ),
-        Source(
-            id: "mediafusion",
-            name: "MediaFusion",
-            url: "https://mediafusion.elfhosted.com/manifest.json",
-            note: "HTTP وP2P بلا وسيط",
             isRepository: false
         ),
         Source(
@@ -1337,13 +1326,6 @@ enum CuratedSources {
             name: "Anime Kitsu",
             url: "https://anime-kitsu.strem.fun/manifest.json",
             note: "أنمي مجاني بلا وسيط",
-            isRepository: false
-        ),
-        Source(
-            id: "cinetorrent",
-            name: "CineTorrent",
-            url: "https://150203dd784e-cinetorrent-addon.baby-beamup.club/manifest.json",
-            note: "P2P مجاني — تورنتات متعددة اللغات",
             isRepository: false
         ),
         Source(
@@ -1450,6 +1432,16 @@ enum CuratedSources {
             url: "https://raw.githubusercontent.com/KhooLy/nuvio-providers/master/manifest.json",
             note: "١٩ مزوّدًا مجانيًا — MovieBox وKissKH وأنمي ودراما",
             isRepository: true
+        ),
+        Source(
+            // One provider, MovieBox, which is the one Arabic-language list a
+            // provider author still publishes. Its manifest was read live and
+            // names no account and no debrid.
+            id: "arabibz",
+            name: "ArabibZ Repo",
+            url: "https://raw.githubusercontent.com/ArabibZ/nuvio-providers/master/manifest.json",
+            note: "MovieBox مجاني — أفلام ومسلسلات بترجمة عربية",
+            isRepository: true
         )
     ]
 
@@ -1531,20 +1523,34 @@ enum CuratedSources {
         "jackettio", "aiostreams", "autostream", "orion", "stremthru", "mediaflow"
     ]
 
-    /// Removes an installed source that sits behind a paid service or a proxy, so
-    /// the list holds only what plays for free over http or peer-to-peer. It runs
-    /// once, before the free set is offered, and a source it removes is never put
-    /// back: the ids offered are written after it.
+    /// Sources an earlier build offered and this one does not: the host stopped
+    /// answering, or the addon answered an empty list for every title asked with
+    /// no configuration. They are removed from an install that already has them,
+    /// so a row that can never play does not stay in the sheet for good.
+    private static let retiredUrls = [
+        "https://2ecbbd610840-stremio-ar.baby-beamup.club/manifest.json",
+        "https://mediafusion.elfhosted.com/manifest.json",
+        "https://150203dd784e-cinetorrent-addon.baby-beamup.club/manifest.json"
+    ]
+
+    /// Removes an installed source that sits behind a paid service or a proxy, or
+    /// one this build retired, so the list holds only what plays for free over
+    /// http or peer-to-peer. It runs once, before the free set is offered, and a
+    /// source it removes is never put back: the ids offered are written after it.
     @discardableResult
     static func removeUnfree() async -> Int {
         let installed = await CinemaAPI.shared.installedAddons()
         var removed = 0
         for addon in installed {
             let lowered = addon.url.lowercased()
-            guard unfreeMarkers.contains(where: { lowered.contains($0) }) else { continue }
+            let retired = retiredUrls.contains { $0.caseInsensitiveCompare(addon.url) == .orderedSame }
+            guard retired || unfreeMarkers.contains(where: { lowered.contains($0) }) else { continue }
             await CinemaAPI.shared.removeAddon(addon.url)
             removed += 1
-            await EventLog.shared.add("addons", "حُذف \(addon.name): ليس مجانيًا")
+            await EventLog.shared.add(
+                "addons",
+                retired ? "حُذف \(addon.name): لم يعد يعطي شيئًا" : "حُذف \(addon.name): ليس مجانيًا"
+            )
         }
         return removed
     }

@@ -84,6 +84,17 @@ suspend fun searchAllAddonsStreaming(
     return merged
 }
 
+/**
+ * The catalogues of one addon that can answer a search for [type], from the current
+ * `extra` list and from the legacy `extraSupported`/`extraRequired` fields. Reading
+ * only the current field would hide search for every addon that still declares the
+ * old one, which is most of the catalogues published before 2023.
+ */
+fun searchableCatalogs(addon: InstalledAddon, type: String): List<StremioCatalog> =
+    addon.catalogs.filter { catalog ->
+        catalog.type == type && catalog.supportsExtra("search")
+    }
+
 /** One addon's hits for a type, across every searchable catalog it declares. */
 private suspend fun searchOneAddon(
     repository: AddonRepository,
@@ -92,10 +103,7 @@ private suspend fun searchOneAddon(
     query: String
 ): List<CatalogEntry> {
     val results = mutableListOf<CatalogEntry>()
-    val catalogs = addon.catalogs.filter { catalog ->
-        catalog.type == type && catalog.extra.any { it.name == "search" }
-    }
-    for (catalog in catalogs) {
+    for (catalog in searchableCatalogs(addon, type)) {
         val items = try {
             withTimeout(SEARCH_TIMEOUT_MS) {
                 repository.searchCatalog(addon.manifestUrl, catalog.type, catalog.id, query)

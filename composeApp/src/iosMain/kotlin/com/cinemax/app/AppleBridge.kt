@@ -1332,12 +1332,14 @@ class CinemaxAppleBridge {
     }
 
     fun removeNuvioRepository(url: String, onDone: (String) -> Unit) {
-        val current = runCatching { nuvioStore.loadRepositories() }.getOrDefault(emptyList())
-        nuvioStore.saveRepositories(current.filterNot { it.manifestUrl == url })
-        val keys = runCatching { nuvioStore.loadEnabledProviders() }.getOrDefault(emptySet())
-        nuvioStore.saveEnabledProviders(keys.filterNot { it.startsWith(url + "#") }.toSet())
-        nuvioClient.clearScriptCache()
-        onDone(json.encodeToString(nuvioSnapshot()))
+        scope.launch {
+            val current = runCatching { nuvioStore.loadRepositories() }.getOrDefault(emptyList())
+            nuvioStore.saveRepositories(current.filterNot { it.manifestUrl == url })
+            val keys = runCatching { nuvioStore.loadEnabledProviders() }.getOrDefault(emptySet())
+            nuvioStore.saveEnabledProviders(keys.filterNot { it.startsWith(url + "#") }.toSet())
+            nuvioClient.clearScriptCache()
+            onDone(json.encodeToString(nuvioSnapshot()))
+        }
     }
 
     fun setNuvioProvider(key: String, enabled: Boolean, onDone: (String) -> Unit) {

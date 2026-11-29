@@ -69,6 +69,14 @@ data class NuvioStream(
     val name: String? = null,
     val title: String? = null,
     val url: String? = null,
+    /**
+     * A peer-to-peer stream: the provider answers with a torrent hash instead of a
+     * link. It is kept rather than dropped, so the source sheet shows what the
+     * provider found and says it needs a torrent engine, instead of the provider
+     * looking broken.
+     */
+    val infoHash: String? = null,
+    val fileIdx: Int? = null,
     val quality: String? = null,
     val size: String? = null,
     val provider: String? = null,

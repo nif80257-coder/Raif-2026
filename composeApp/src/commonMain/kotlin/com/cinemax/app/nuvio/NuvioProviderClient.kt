@@ -3,6 +3,8 @@ package com.cinemax.app.nuvio
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.Clock
 import kotlinx.serialization.json.Json
 
@@ -12,6 +14,14 @@ class NuvioProviderClient(
     private val json: Json = Json { ignoreUnknownKeys = true }
 ) {
     private val scriptCache = mutableMapOf<String, String>()
+
+    /**
+     * Providers run in parallel, so this cache is read and written from several
+     * coroutines at once: a plain map there is a data race that can crash the app
+     * or hand one provider another's script. The lock covers the map only, never
+     * the request.
+     */
+    private val scriptCacheLock = Mutex()
 
     suspend fun loadRepository(input: String): InstalledNuvioRepository {
         val manifestUrl = NuvioUrls.manifestUrl(input)
@@ -31,14 +41,14 @@ class NuvioProviderClient(
     suspend fun loadScript(repository: InstalledNuvioRepository, filename: String): String {
         val url = NuvioUrls.resolve(repository.manifestUrl, filename)
             ?: throw IllegalArgumentException("مسار سكربت غير صالح")
-        scriptCache[url]?.let { return it }
+        scriptCacheLock.withLock { scriptCache[url] }?.let { return it }
         val script = http.get(url).bodyAsText()
-        scriptCache[url] = script
+        scriptCacheLock.withLock { scriptCache[url] = script }
         return script
     }
 
     /** Forgets downloaded scripts, used when a repository is added or removed. */
-    fun clearScriptCache() {
-        scriptCache.clear()
+    suspend fun clearScriptCache() {
+        scriptCacheLock.withLock { scriptCache.clear() }
     }
 }

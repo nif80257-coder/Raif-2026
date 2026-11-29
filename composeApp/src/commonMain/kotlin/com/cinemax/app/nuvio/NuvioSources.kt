@@ -42,28 +42,7 @@ suspend fun nuvioSourcesFrom(
                         val source = client.loadScript(provider.repository, provider.descriptor.filename)
                         runtime.streams(source, request)
                     }
-                    val options = streams.mapNotNull { stream ->
-                        val url = stream.url?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                        StreamOption(
-                            addonId = provider.providerKey,
-                            addonName = provider.displayName,
-                            stream = StremioStream(
-                                name = stream.name ?: stream.quality ?: provider.descriptor.name,
-                                title = listOfNotNull(stream.title, stream.quality)
-                                    .joinToString(" • ")
-                                    .ifBlank { null },
-                                url = url,
-                                behaviorHints = StremioBehaviorHints(
-                                    proxyHeaders = if (stream.headers.isEmpty()) {
-                                        null
-                                    } else {
-                                        StremioProxyHeaders(request = stream.headers)
-                                    },
-                                    videoSizeLabel = stream.size?.takeIf { it.isNotBlank() }
-                                )
-                            )
-                        )
-                    }
+                    val options = streams.mapNotNull { stream -> nuvioStreamOption(provider, stream) }
                     NuvioSourceReport(streams = options)
                 } catch (error: CancellationException) {
                     throw error
@@ -87,3 +66,37 @@ suspend fun nuvioStreamsFrom(
     providers: List<NuvioProviderEntry>,
     request: NuvioMediaRequest
 ): List<StreamOption> = nuvioSourcesFrom(client, runtime, providers, request).streams
+
+/**
+ * One provider stream as the shared source list sees it, or null when the
+ * provider returned neither a link nor a torrent hash. A torrent answer is kept
+ * with its hash and file index: it is what a peer-to-peer provider did find, and
+ * the sheet says it needs a torrent engine instead of the provider looking empty.
+ */
+fun nuvioStreamOption(provider: NuvioProviderEntry, stream: NuvioStream): StreamOption? {
+    val url = stream.url?.trim()?.takeIf { it.isNotBlank() }
+    val infoHash = stream.infoHash?.trim()?.takeIf { it.isNotBlank() }
+    if (url == null && infoHash == null) return null
+    val title = listOfNotNull(stream.title, stream.quality, infoHash?.let { "P2P" })
+        .joinToString(" • ")
+        .ifBlank { null }
+    return StreamOption(
+        addonId = provider.providerKey,
+        addonName = provider.displayName,
+        stream = StremioStream(
+            name = stream.name ?: stream.quality ?: provider.descriptor.name,
+            title = title,
+            url = url,
+            infoHash = infoHash,
+            fileIdx = if (infoHash == null) null else stream.fileIdx,
+            behaviorHints = StremioBehaviorHints(
+                proxyHeaders = if (stream.headers.isEmpty()) {
+                    null
+                } else {
+                    StremioProxyHeaders(request = stream.headers)
+                },
+                videoSizeLabel = stream.size?.takeIf { it.isNotBlank() }
+            )
+        )
+    )
+}

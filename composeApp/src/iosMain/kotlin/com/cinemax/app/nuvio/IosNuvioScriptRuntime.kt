@@ -16,7 +16,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.newSingleThreadContext
+import kotlinx.coroutines.newFixedThreadPoolContext
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -56,8 +56,13 @@ class IosNuvioScriptRuntime(private val http: HttpClient) : NuvioScriptRuntime {
 
     private val compatModule: String? by lazy { readBundledCompatScript() }
 
-    /// The one thread every provider script is evaluated on.
-    private val jsThread = newSingleThreadContext("cinemax-nuvio-js")
+    /**
+     * The threads provider scripts are evaluated on. One thread per run keeps a
+     * JSContext on one thread, and four of them mean four providers run at once:
+     * a single thread made a free list of a hundred providers finish one by one,
+     * so the last ones ran into the timeout and looked broken.
+     */
+    private val jsThread = newFixedThreadPoolContext(PARALLEL_PROVIDERS, "cinemax-nuvio-js")
 
     override suspend fun streams(source: String, request: NuvioMediaRequest): List<NuvioStream> =
         withContext(jsThread) {
@@ -234,11 +239,18 @@ class IosNuvioScriptRuntime(private val http: HttpClient) : NuvioScriptRuntime {
         return array.mapNotNull { entry ->
             runCatching { json.decodeFromString(NuvioStream.serializer(), entry.toString()) }
                 .getOrNull()
-                ?.takeIf { !it.url.isNullOrBlank() }
+                // A torrent answer carries no link, and dropping it made every
+                // peer-to-peer provider look like it found nothing.
+                ?.takeIf { !it.url.isNullOrBlank() || !it.infoHash.isNullOrBlank() }
         }
     }
 
     private companion object {
+        /**
+         * How many providers run at once. Every one of them lives in its own
+         * JSContext, so this also caps how many of those are alive together.
+         */
+        const val PARALLEL_PROVIDERS = 4
         const val MAX_STEPS = 400
         const val IDLE_LIMIT = 20
         const val SLEEP_MILLIS = 50L
