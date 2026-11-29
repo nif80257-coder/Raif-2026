@@ -8,6 +8,7 @@ import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.plugins.PluginScraperHealth
 import com.nuvio.app.features.plugins.pluginContentId
 import com.nuvio.app.features.servers.ServerStreamSource
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
@@ -42,6 +43,47 @@ internal object StreamListEngine {
      */
     internal const val STREAM_PAYLOAD_REUSE_WINDOW_MS = 2 * 60 * 1000L
 
+    /**
+     * How slow a source's own answers must be before it is treated as one of the backups.
+     *
+     * Every source is a request per title and the slowest one bounds the sheet, so a host measured
+     * this slow is what a backup is for: it still answers when the rest come up short, and it no
+     * longer bounds a title the faster sources already cover. The measurement is per source, so a
+     * host that speeds up stops being a backup by itself.
+     */
+    internal const val BACKUP_SOURCE_SLOW_MS = 8_000L
+
+    /**
+     * How many playable links the main sources must return before the backups are left alone.
+     *
+     * Six is a list the viewer can pick from — a couple of qualities from two or three sources;
+     * below it the sheet is short enough that the slower sources are worth the wait they cost.
+     */
+    internal const val BACKUP_SOURCE_MINIMUM_LINKS = 6
+
+    /** Whether this many links is few enough to ask the backup sources as well. */
+    internal fun backupSourcesAreNeeded(playableLinks: Int): Boolean =
+        playableLinks < BACKUP_SOURCE_MINIMUM_LINKS
+
+    /** Whether a source's own measured answer is slow enough that it belongs behind the backups. */
+    internal fun isBackupSourceSpeed(measuredSpeedMs: Long?): Boolean =
+        measuredSpeedMs != null && measuredSpeedMs >= BACKUP_SOURCE_SLOW_MS
+
+    /**
+     * What a backup source publishes when the main sources were enough to pick from.
+     *
+     * It is not loading and it carries no error, because neither is true; `unaskedProviders` is what
+     * keeps the sheet from reporting it among the sources that answered with nothing.
+     */
+    private fun heldBackBackupGroup(addon: InstalledStreamAddonTarget): AddonStreamGroup =
+        AddonStreamGroup(
+            addonName = addon.addonName,
+            addonId = addon.addonId,
+            streams = emptyList(),
+            isLoading = false,
+            unaskedProviders = 1,
+        )
+
     internal data class LoadBatch(
         val completions: Channel<StreamLoadCompletion>,
         val taskCount: Int,
@@ -69,12 +111,49 @@ internal object StreamListEngine {
         profileId: Int,
         contentKey: String,
     ): LoadBatch {
-        val completions = Channel<StreamLoadCompletion>(capacity = Channel.BUFFERED)
         val taskCount = streamAddons.size + pluginProviderGroups.sumOf { it.scrapers.size } + serverSources.size
+
+        /*
+         * One slot for every source the batch will answer with.
+         *
+         * `Channel.BUFFERED` holds sixty-four, and a sheet can carry more sources than that: the
+         * providers that are resting answer at once, so a burst fills a smaller buffer while the
+         * reader is still publishing the first answers, `trySend` drops the rest, and the reader
+         * then waits for a completion that was already thrown away. Sized to the batch, the buffer
+         * cannot fill, and every source that was counted is a source that is waited for.
+         */
+        val completions = Channel<StreamLoadCompletion>(capacity = taskCount.coerceAtLeast(1))
 
         fun publish(completion: StreamLoadCompletion) {
             if (completions.trySend(completion).isFailure) {
-                log.d { "Ignoring late stream source completion after channel close" }
+                log.d { "Dropped a stream source completion: the reader is gone" }
+            }
+        }
+
+        /*
+         * The main sources decide whether the backups are worth asking.
+         *
+         * Every source is a request per title, and the slower ones are what a backup is for: a
+         * source measured slow on its own answers already is one, and the rest are backups by the
+         * viewer's own marking. Each main source reports how many links it found, and the last one
+         * to answer adds them up, so the decision costs no request of its own and a title the main
+         * sources cover never pays for a backup.
+         */
+        val backupAddonIds = streamAddons
+            .filter { addon -> isBackupSourceSpeed(measuredSpeeds[addon.manifestUrl]) }
+            .mapTo(mutableSetOf()) { addon -> addon.addonId }
+        val mainSourceCount = streamAddons.count { addon -> addon.addonId !in backupAddonIds } +
+            serverSources.size
+        val mainAnswers = Channel<Int>(capacity = mainSourceCount.coerceAtLeast(1))
+        val askBackups = CompletableDeferred<Boolean>()
+        if (mainSourceCount == 0) {
+            // The backups are the only sources there are: holding them back would show nothing.
+            askBackups.complete(true)
+        } else {
+            scope.launch {
+                var playableLinks = 0
+                repeat(mainSourceCount) { playableLinks += mainAnswers.receive() }
+                askBackups.complete(backupSourcesAreNeeded(playableLinks))
             }
         }
 
@@ -94,7 +173,15 @@ internal object StreamListEngine {
         }
 
         streamAddons.forEach { addon ->
+            val isBackup = addon.addonId in backupAddonIds
             scope.launch {
+                // A payload from the last two minutes is an answer already fetched: showing it costs
+                // no request, so holding it back would lose a free link.
+                if (isBackup && reusablePayloads[addon.addonId] == null && !askBackups.await()) {
+                    // The main sources were enough: this one is held back, not asked, and not lost.
+                    publish(StreamLoadCompletion.Addon(heldBackBackupGroup(addon)))
+                    return@launch
+                }
                 val group = runSourceTaskOrFallback(
                     block = {
                 val reusedStreams = reusablePayloads[addon.addonId]?.let { payload ->
@@ -214,6 +301,9 @@ internal object StreamListEngine {
                     },
                 )
                 publish(StreamLoadCompletion.Addon(group))
+                if (!isBackup) {
+                    mainAnswers.trySend(group.streams.count { stream -> stream.hasPlayableSource })
+                }
             }
         }
 
@@ -221,12 +311,14 @@ internal object StreamListEngine {
             scope.launch {
                 streamSourceFetchSemaphore.withPermit {
                     val group = source.load()
-                    publish(
-                        StreamLoadCompletion.Addon(
-                            if (group.error.isNullOrBlank()) group
-                            else group.copy(error = getString(Res.string.addon_source_unreachable)),
-                        ),
-                    )
+                    val answered = if (group.error.isNullOrBlank()) {
+                        group
+                    } else {
+                        group.copy(error = getString(Res.string.addon_source_unreachable))
+                    }
+                    publish(StreamLoadCompletion.Addon(answered))
+                    // A media server is a main source: its links count before the backups are asked.
+                    mainAnswers.trySend(answered.streams.count { stream -> stream.hasPlayableSource })
                 }
             }
         }
@@ -236,12 +328,14 @@ internal object StreamListEngine {
                 scope.launch {
                     if (PluginScraperHealth.isRested(profileId, scraper.id)) {
                         // Three searches in a row with nothing to show, and this provider sits the
-                        // next ten minutes out: the panel still counts it as answered, with nothing.
+                        // next ten minutes out. It is published as rested so the list does not count
+                        // it among the sources that answered with nothing: it was not asked.
                         publish(
                             StreamLoadCompletion.PluginScraper(
                                 addonId = providerGroup.addonId,
                                 streams = emptyList(),
                                 error = null,
+                                rested = true,
                             ),
                         )
                         return@launch

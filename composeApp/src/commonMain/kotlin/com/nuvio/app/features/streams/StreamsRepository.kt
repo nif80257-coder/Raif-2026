@@ -305,6 +305,12 @@ object StreamsRepository {
                 .associate { it.addonId to it.scrapers.size }
                 .toMutableMap()
             val pluginFirstErrorByAddonId = mutableMapOf<String, String>()
+            // How many of a source's providers were resting when this load started, and how many it
+            // did ask. A group with nothing to show is reported as an empty answer only when a
+            // provider was actually asked: counting a resting one there told the viewer a source
+            // answered with nothing on a title it was never asked about.
+            val pluginRestedByAddonId = mutableMapOf<String, Int>()
+            val pluginAnsweredByAddonId = mutableMapOf<String, Int>()
 
             val installedAddonNames = installedAddonOrder.toSet()
             val installedAddonIds = streamAddons.map { it.addonId }.toSet()
@@ -586,6 +592,13 @@ object StreamsRepository {
                     is StreamLoadCompletion.PluginScraper -> {
                         val remaining = (pluginRemainingByAddonId[completion.addonId] ?: 1) - 1
                         pluginRemainingByAddonId[completion.addonId] = remaining.coerceAtLeast(0)
+                        if (completion.rested) {
+                            pluginRestedByAddonId[completion.addonId] =
+                                (pluginRestedByAddonId[completion.addonId] ?: 0) + 1
+                        } else {
+                            pluginAnsweredByAddonId[completion.addonId] =
+                                (pluginAnsweredByAddonId[completion.addonId] ?: 0) + 1
+                        }
                         if (!completion.error.isNullOrBlank() && pluginFirstErrorByAddonId[completion.addonId].isNullOrBlank()) {
                             pluginFirstErrorByAddonId[completion.addonId] = completion.error
                         }
@@ -612,6 +625,8 @@ object StreamsRepository {
                                             streams = mergedStreams,
                                             isLoading = stillLoading,
                                             error = finalError,
+                                            unaskedProviders = pluginRestedByAddonId[completion.addonId] ?: 0,
+                                            answeredProviders = pluginAnsweredByAddonId[completion.addonId] ?: 0,
                                         )
                                     }
                                 },

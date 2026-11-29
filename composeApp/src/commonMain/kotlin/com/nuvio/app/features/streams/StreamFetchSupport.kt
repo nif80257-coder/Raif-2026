@@ -109,6 +109,13 @@ internal sealed interface StreamLoadCompletion {
         val addonId: String,
         val streams: List<StreamItem>,
         val error: String?,
+        /**
+         * Whether this provider was rested after repeated failures, so it was never asked.
+         *
+         * A rested provider still answers the batch, because the reader waits for one answer per
+         * counted provider; without this flag the sheet read that answer as "nothing found".
+         */
+        val rested: Boolean = false,
     ) : StreamLoadCompletion
 }
 
@@ -300,8 +307,58 @@ internal fun List<AddonStreamGroup>.deduplicatedAcrossSources(): List<AddonStrea
 }
 
 /**
- * The same file is often offered by two add-ons under different labels. Because this
- * runs after the quality sort, the copy that survives is the strongest one.
+ * The release a source offers, read from what the source itself names, never from the link.
+ *
+ * One encode is handed out by several add-ons and by a debrid service, each under a link on its own
+ * host, so two URLs that share nothing can still be the same file. `videoHash` and `filename` are
+ * the fields the protocol gives a source to say which file it serves, and they are what the list
+ * compares; the link is only read when the source names no file at all.
+ *
+ * `bingeGroup` is deliberately left out: it groups the streams a viewer watches in a row, and add-ons
+ * set it by quality or by release equally, so reading it as the file's name would merge two encodes
+ * that only share a resolution.
+ */
+internal fun StreamItem.releaseIdentityKey(): String? {
+    behaviorHints.videoHash?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.let { hash ->
+        return "video:$hash"
+    }
+    behaviorHints.filename?.normalizedReleaseName()?.let { file -> return "file:$file" }
+    clientResolve?.stream?.raw?.filename?.normalizedReleaseName()?.let { file ->
+        return "resolve-file:$file"
+    }
+    return null
+}
+
+/**
+ * A release name as it is compared: the last segment of the path it was listed under, in one casing,
+ * and only when it names a media file.
+ *
+ * The same episode arrives as "Show.S01.1080p/E01.mkv" from one add-on and as "E01.mkv" from
+ * another, and the folder is what differs there, not the file. A value that names no file — an
+ * add-on's own "1080p" tag, or a pack's folder name repeated on every row — is refused, because
+ * comparing those would merge two rows that are two different files.
+ */
+private fun String.normalizedReleaseName(): String? {
+    val name = replace('\\', '/')
+        .substringAfterLast('/')
+        .substringBefore('?')
+        .trim()
+        .lowercase()
+    if (name.length !in 5..240) return null
+    val extension = name.substringAfterLast('.', missingDelimiterValue = "")
+    return name.takeIf { extension in releaseFileExtensions }
+}
+
+/** The extensions a stream's `filename` carries when it names the video file itself. */
+private val releaseFileExtensions = setOf(
+    "mkv", "mp4", "m4v", "avi", "mov", "webm", "ts", "m2ts", "mpg", "mpeg", "wmv", "flv", "iso", "strm",
+)
+
+/**
+ * The same file is often offered by two add-ons under different labels, and by two links on
+ * different hosts. The release the stream names is what identifies it; the link stands in only for
+ * a source that names no release. Because this runs after the quality sort, the copy that survives
+ * is the strongest one.
  */
 private fun StreamItem.dedupeKey(): String {
     serverTarget?.let { target ->
@@ -318,6 +375,11 @@ private fun StreamItem.dedupeKey(): String {
         ).joinToString("|")
     }.orEmpty()
     playableDirectUrl?.let { url ->
+        releaseIdentityKey()?.let { release ->
+            // The index of the file inside a pack separates two episodes an add-on names with the
+            // same string, so it is read only when it recognises the same release across add-ons.
+            return "release:$release|file:${fileIdx ?: -1}|request:$requestHeaders"
+        }
         return "url:$url|type:${streamType.orEmpty()}|request:$requestHeaders|response:$responseHeaders|resolve:$resolveIdentity"
     }
     p2pInfoHash?.let { hash ->

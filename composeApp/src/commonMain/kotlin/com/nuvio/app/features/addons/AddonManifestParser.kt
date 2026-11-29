@@ -83,36 +83,45 @@ internal object AddonManifestParser {
             )
         }
 
+    /**
+     * The resources a source declares, in the two shapes manifests use: a plain name, or an object
+     * with the types and id prefixes it covers.
+     *
+     * An entry written as anything else — an array, a number, `null` — is skipped rather than thrown
+     * on: one unreadable entry used to fail the whole manifest, so a source that answers normally
+     * could not be installed because of a line it wrote beside its `stream` resource.
+     */
     private fun JsonObject.resources(
         defaultTypes: List<String>,
         defaultPrefixes: List<String>,
     ): List<AddonResource> =
-        array("resources").map { resource ->
+        array("resources").mapNotNull { resource ->
             when (resource) {
                 is JsonPrimitive -> AddonResource(
-                    name = resource.contentOrNull.orEmpty(),
+                    name = if (resource.isString) resource.content else "",
                     types = defaultTypes,
                     idPrefixes = defaultPrefixes,
                 )
 
-                else -> {
-                    val obj = resource.jsonObject
-                    AddonResource(
-                        name = obj.requiredString("name"),
-                        types = obj.stringList("types").ifEmpty { defaultTypes },
-                        idPrefixes = obj.stringList("idPrefixes").ifEmpty { defaultPrefixes },
-                    )
-                }
+                is JsonObject -> AddonResource(
+                    name = resource.optionalString("name").orEmpty(),
+                    types = resource.stringList("types").ifEmpty { defaultTypes },
+                    idPrefixes = resource.stringList("idPrefixes").ifEmpty { defaultPrefixes },
+                )
+
+                else -> null
             }
         }.filter { it.name.isNotBlank() }
 
     private fun JsonObject.catalogs(): List<AddonCatalog> =
-        array("catalogs").map { catalogElement ->
-            val catalog = catalogElement.jsonObject
+        array("catalogs").mapNotNull { catalogElement ->
+            val catalog = catalogElement as? JsonObject ?: return@mapNotNull null
+            val type = catalog.optionalString("type")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            val id = catalog.optionalString("id")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
             AddonCatalog(
-                type = catalog.requiredString("type"),
-                id = catalog.requiredString("id"),
-                name = catalog.optionalString("name").orEmpty().ifBlank { catalog.requiredString("id") },
+                type = type,
+                id = id,
+                name = catalog.optionalString("name")?.takeIf(String::isNotBlank) ?: id,
                 extra = catalog.extraProperties(),
             )
         }
@@ -188,24 +197,24 @@ internal object AddonManifestParser {
         this[name]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
 }
 
-private fun String.resolveAgainstManifest(manifestUrl: String): String =
+/**
+ * An image path a manifest writes, read against the address that manifest came from.
+ *
+ * `/logo.png` is the host's own path, not a path beside the manifest: cutting the address at its
+ * first slash stopped on the one inside `https://`, so every root path was read as a sibling of
+ * `manifest.json` and pointed at an address the host does not serve. A path without a leading slash
+ * stays beside the manifest, which is what a relative path means.
+ */
+private fun String.resolveAgainstManifest(manifestUrl: String): String {
     when {
-        startsWith("http://") || startsWith("https://") || startsWith("data:") -> this
-        startsWith("//") -> "https:$this"
-        else -> {
-            val manifestBase = manifestUrl.substringBefore("?").substringBeforeLast('/', "")
-            if (startsWith('/')) {
-                val origin = manifestBase.substringBefore("/", missingDelimiterValue = manifestBase)
-                val schemeAndHost = if (origin.contains("://")) {
-                    val scheme = origin.substringBefore("://")
-                    val host = manifestBase.substringAfter("://").substringBefore("/")
-                    "$scheme://$host"
-                } else {
-                    manifestBase
-                }
-                "$schemeAndHost$this"
-            } else {
-                "$manifestBase/$this"
-            }
-        }
+        startsWith("http://") || startsWith("https://") || startsWith("data:") -> return this
+        startsWith("//") -> return "https:$this"
     }
+    val address = manifestUrl.substringBefore('?').substringBefore('#')
+    val scheme = address.substringBefore("://", missingDelimiterValue = address)
+    if (scheme == address) return this
+    val authority = address.substringAfter("://").substringBefore('/')
+    if (startsWith('/')) return "$scheme://$authority$this"
+    val directory = address.substringBeforeLast('/', "")
+    return "$directory/$this"
+}

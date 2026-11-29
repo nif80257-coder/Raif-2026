@@ -6,9 +6,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
@@ -18,6 +23,8 @@ import com.nuvio.app.core.build.AppVersionConfig
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.about_licenses_attributions_subtitle
 import nuvio.composeapp.generated.resources.about_supporters_contributors_subtitle
+import nuvio.composeapp.generated.resources.engineering_references_intro
+import nuvio.composeapp.generated.resources.engineering_references_title
 import nuvio.composeapp.generated.resources.raif_copyright
 import nuvio.composeapp.generated.resources.compose_about_version_format
 import nuvio.composeapp.generated.resources.compose_settings_page_licenses_attributions
@@ -43,6 +50,7 @@ internal fun LazyListScope.aboutSettingsContent(
 ) {
     item {
         val uriHandler = LocalUriHandler.current
+        var showEngineeringReferences by remember { mutableStateOf(false) }
         SettingsSection(
             title = stringResource(Res.string.compose_settings_root_about_section),
             isTablet = isTablet,
@@ -73,6 +81,17 @@ internal fun LazyListScope.aboutSettingsContent(
                     isTablet = isTablet,
                     onClick = onLicensesAttributionsClick,
                 )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.engineering_references_title),
+                    description = stringResource(Res.string.engineering_references_intro),
+                    icon = Icons.Rounded.MenuBook,
+                    isTablet = isTablet,
+                    onClick = { showEngineeringReferences = true },
+                )
+                if (showEngineeringReferences) {
+                    EngineeringReferencesDialog(onDismiss = { showEngineeringReferences = false })
+                }
                 if (onCheckForUpdatesClick != null) {
                     SettingsGroupDivider(isTablet = isTablet)
                     UpdateChannelSettingsRow(isTablet = isTablet)

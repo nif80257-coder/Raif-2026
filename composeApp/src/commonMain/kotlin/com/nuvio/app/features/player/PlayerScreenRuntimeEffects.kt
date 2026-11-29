@@ -32,10 +32,13 @@ import com.nuvio.app.features.player.skip.internalSkipAction
 import com.nuvio.app.features.player.skip.intervalsAtSeekPositions
 import com.nuvio.app.features.servers.ServerPlayback
 import com.nuvio.app.features.servers.ServerStreams
+import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.streams.BingeGroupCacheRepository
 import com.nuvio.app.features.streams.StreamLinkCacheRepository
 import com.nuvio.app.features.streams.StreamItem
+import com.nuvio.app.features.streams.StreamReleaseFailureMemory
 import com.nuvio.app.features.streams.hasLikelyExpiringPlaybackCredentials
+import com.nuvio.app.features.streams.releaseIdentityKey
 import com.nuvio.app.features.tracking.TrackingScrobbleAction
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watchprogress.buildPlaybackVideoId
@@ -910,7 +913,25 @@ internal fun PlayerScreenRuntime.removeFailedStreamFromCache() {
         season = activeSeasonNumber,
         episode = activeEpisodeNumber,
     )
+    // The chosen link is dropped so the next open asks the source for a fresh one; the release
+    // itself is only remembered by `rememberFailedRelease`, once the failure is final.
     StreamLinkCacheRepository.remove(cacheKey)
+}
+
+/**
+ * Remembers the release that failed to open, so the sheet moves it below the copies that have not.
+ *
+ * Called where the failure is final — after the credential refresh and the engine failover both
+ * declined — so a release that recovers on a fresh link is not demoted for a day, and a failure
+ * that is only an expired link is not remembered as a dead file.
+ */
+internal fun PlayerScreenRuntime.rememberFailedRelease() {
+    activeStream?.releaseIdentityKey()?.let { releaseKey ->
+        StreamReleaseFailureMemory.recordFailure(
+            profileId = ProfileRepository.activeProfileId,
+            releaseKey = releaseKey,
+        )
+    }
 }
 
 internal fun PlayerScreenRuntime.tryRefreshCredentialedSourceAfterError(message: String?): Boolean {

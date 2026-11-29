@@ -12,16 +12,16 @@ class StreamDedupeAndQualityTest {
         addonId: String,
         addonName: String = "Addon $addonId",
         headers: Map<String, String>? = null,
+        fileName: String? = null,
     ): StreamItem = StreamItem(
         name = label,
         url = url,
         addonName = addonName,
         addonId = addonId,
-        behaviorHints = if (headers == null) {
-            StreamBehaviorHints()
-        } else {
-            StreamBehaviorHints(proxyHeaders = StreamProxyHeaders(request = headers))
-        },
+        behaviorHints = StreamBehaviorHints(
+            filename = fileName,
+            proxyHeaders = headers?.let { headers -> StreamProxyHeaders(request = headers) },
+        ),
     )
 
     @Test
@@ -130,5 +130,140 @@ class StreamDedupeAndQualityTest {
 
         assertEquals(1, deduped[0].streams.size)
         assertEquals(1, deduped[1].streams.size)
+    }
+
+    @Test
+    fun dedupeAcrossSourcesTreatsTwoLinksToTheSameReleaseAsOneStream() {
+        val groups = listOf(
+            AddonStreamGroup(
+                addonName = "First",
+                addonId = "addon:first",
+                streams = listOf(
+                    stream(
+                        label = "1080p",
+                        url = "https://host-a.example.com/download/movie.mkv",
+                        addonId = "addon:first",
+                        fileName = "Movie.Name.2024.1080p.WEB-DL.mkv",
+                    ),
+                ),
+            ),
+            AddonStreamGroup(
+                addonName = "Second",
+                addonId = "addon:second",
+                streams = listOf(
+                    // The same release on another host: a second link to one file, not a choice.
+                    stream(
+                        label = "1080p",
+                        url = "https://host-b.example.net/abc123/signed",
+                        addonId = "addon:second",
+                        fileName = "Movie.Name.2024.1080p.WEB-DL.mkv",
+                    ),
+                ),
+            ),
+        )
+
+        val deduped = groups.deduplicatedAcrossSources()
+
+        assertEquals(2, deduped.size)
+        assertEquals(1, deduped.sumOf { group -> group.streams.size })
+    }
+
+    @Test
+    fun dedupeAcrossSourcesKeepsTwoReleasesServedFromTwoLinks() {
+        val groups = listOf(
+            AddonStreamGroup(
+                addonName = "First",
+                addonId = "addon:first",
+                streams = listOf(
+                    stream(
+                        label = "1080p",
+                        url = "https://host-a.example.com/download/a.mkv",
+                        addonId = "addon:first",
+                        fileName = "Movie.Name.2024.1080p.WEB-DL.mkv",
+                    ),
+                ),
+            ),
+            AddonStreamGroup(
+                addonName = "Second",
+                addonId = "addon:second",
+                streams = listOf(
+                    // Another encode, not another link: both stay.
+                    stream(
+                        label = "1080p",
+                        url = "https://host-b.example.net/abc123/signed",
+                        addonId = "addon:second",
+                        fileName = "Movie.Name.2024.1080p.BluRay.x264.mkv",
+                    ),
+                ),
+            ),
+        )
+
+        val deduped = groups.deduplicatedAcrossSources()
+
+        assertEquals(2, deduped.sumOf { group -> group.streams.size })
+    }
+
+    @Test
+    fun dedupeAcrossSourcesKeepsTwoLinksWhenTheSourceNamesNoFile() {
+        val groups = listOf(
+            AddonStreamGroup(
+                addonName = "First",
+                addonId = "addon:first",
+                streams = listOf(
+                    stream(label = "1080p", url = "https://host-a.example.com/a.mkv", addonId = "addon:first"),
+                ),
+            ),
+            AddonStreamGroup(
+                addonName = "Second",
+                addonId = "addon:second",
+                streams = listOf(
+                    stream(label = "1080p", url = "https://host-b.example.net/b.mkv", addonId = "addon:second"),
+                ),
+            ),
+        )
+
+        val deduped = groups.deduplicatedAcrossSources()
+
+        assertEquals(2, deduped.sumOf { group -> group.streams.size })
+    }
+
+    @Test
+    fun sortedForGroupedDisplayDropsTwoLinksToTheSameRelease() {
+        val streams = listOf(
+            stream(
+                label = "1080p",
+                url = "https://host-a.example.com/download/movie.mkv",
+                addonId = "addon:a",
+                fileName = "Movie.Name.2024.1080p.WEB-DL.mkv",
+            ),
+            stream(
+                label = "1080p",
+                url = "https://host-b.example.net/abc123/signed",
+                addonId = "addon:a",
+                fileName = "Movie.Name.2024.1080p.WEB-DL.mkv",
+            ),
+        )
+
+        assertEquals(1, streams.sortedForGroupedDisplay().size)
+    }
+
+    @Test
+    fun sortedForGroupedDisplayReadsTheSameReleaseThroughItsFolder() {
+        val streams = listOf(
+            stream(
+                label = "1080p",
+                url = "https://host-a.example.com/download/movie.mkv",
+                addonId = "addon:a",
+                fileName = "Movie.Name.2024.1080p.WEB-DL/E01.mkv",
+            ),
+            stream(
+                label = "1080p",
+                url = "https://host-b.example.net/abc123/signed",
+                addonId = "addon:a",
+                fileName = "E01.mkv",
+            ),
+        )
+
+        assertEquals(1, streams.sortedForGroupedDisplay().size)
     }
 }

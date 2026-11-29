@@ -74,14 +74,10 @@ internal suspend fun retryAddonFetch(
     }
 }
 
-/**
- * Fetches an add-on payload with retries. When [gate] is given, each attempt takes a permit only
- * for its own request, so a backoff never holds a slot other add-ons are waiting for.
- *
- * [maxAttempts] is 1 for a source answering a stream request: the caller already bounds that
- * request with its own timeout, and a retry there spends the slot the next source is waiting for.
- */
+/** How many redirects one validated fetch follows before it refuses the chain. */
 private const val MAX_VALIDATED_ADDON_REDIRECTS = 5
+
+/** The largest payload a source may answer with, so one broken answer cannot exhaust memory. */
 private const val ADDON_RESPONSE_MAX_BYTES = 8 * 1024 * 1024
 private val addonRedirectStatuses = setOf(301, 302, 303, 307, 308)
 private val redirectSchemePattern = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
@@ -163,6 +159,13 @@ private suspend fun fetchAddonResponseTextWithValidatedRedirects(
     throw AddonRedirectRejectedException()
 }
 
+/**
+ * Fetches an add-on payload with retries. When [gate] is given, each attempt takes a permit only
+ * for its own request, so a backoff never holds a slot other add-ons are waiting for.
+ *
+ * [maxAttempts] is 1 for a source answering a stream request: the caller already bounds that
+ * request with its own timeout, and a retry there spends the slot the next source is waiting for.
+ */
 internal suspend fun fetchAddonResponseText(
     url: String,
     forceRefresh: Boolean = false,

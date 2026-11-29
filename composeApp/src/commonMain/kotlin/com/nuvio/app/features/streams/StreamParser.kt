@@ -25,7 +25,10 @@ object StreamParser {
         return streamsArray.mapNotNull { element ->
             val obj = element as? JsonObject ?: return@mapNotNull null
             val url = obj.string("url")?.trim()?.takeIf { it.isValidStreamSourceUrl() }
-            val infoHash = obj.string("infoHash")
+            // A hash the protocol cannot read is not a torrent the p2p engine can start, and a row
+            // kept for it was a row that could never play. Dropped here, the stream falls through
+            // to the targets it does have, or leaves the list.
+            val infoHash = obj.string("infoHash")?.trim()?.takeIf { it.isValidInfoHash() }
             val externalUrl = obj.string("externalUrl")?.takeIf { it.isSafeStreamHttpUrl() }
             val ytId = obj.string("ytId")?.trim()?.takeIf { it.isNotEmpty() }
             val clientResolve = obj.objectValue("clientResolve")?.toClientResolve()

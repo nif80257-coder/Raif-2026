@@ -21,7 +21,7 @@ internal object StreamResponseCache {
     private const val MaxContentKeys = 6
 
     /** A single add-on response bigger than this is not stored. */
-    private const val MaxAddonPayloadChars = 6_000
+    internal const val MaxAddonPayloadChars = 6_000
 
     /**
      * How long a remembered list may open the sheet.
@@ -33,10 +33,10 @@ internal object StreamResponseCache {
     private const val MaxAgeMs = 12 * 60 * 60 * 1000L
 
     /** Total add-on payloads kept per title. */
-    private const val MaxAddonsPerContent = 24
+    internal const val MaxAddonsPerContent = 24
 
     /** Total characters kept per title. */
-    private const val MaxContentChars = 40_000
+    internal const val MaxContentChars = 40_000
 
     private const val cacheName = "stream_responses"
 
@@ -103,22 +103,36 @@ internal object StreamResponseCache {
         return entry.payloads
     }
 
+    /**
+     * Keeps one add-on's answer for a title, and says whether it was kept.
+     *
+     * The answer matters to the caller: the warm-up remembers a title it did not cache as one where
+     * every source answered with nothing, which left a title whose payloads are over budget uncached
+     * for a day even though its sources had answered.
+     */
     fun save(
         profileId: Int,
         contentKey: String,
         addonId: String,
         payload: String,
         nowMs: Long = EpisodeReleaseDatePlatform.nowEpochMs(),
-    ) {
-        if (contentKey.isBlank() || addonId.isBlank() || payload.isBlank()) return
-        if (payload.length > MaxAddonPayloadChars) return
+    ): Boolean {
+        if (contentKey.isBlank() || addonId.isBlank() || payload.isBlank()) return false
 
         val entries = readEntries(profileId).toMutableMap()
         val existingEntry = entries[contentKey]
         val existing = existingEntry?.payloads.orEmpty()
-        if (addonId !in existing && existing.size >= MaxAddonsPerContent) return
         val usedChars = existing.entries.sumOf { (id, value) -> if (id == addonId) 0 else value.length }
-        if (addonId !in existing && usedChars + payload.length > MaxContentChars) return
+        if (
+            !payloadFitsTitleBudget(
+                addonAlreadyStored = addonId in existing,
+                storedAddonCount = existing.size,
+                storedCharsWithoutThisAddon = usedChars,
+                payloadLength = payload.length,
+            )
+        ) {
+            return false
+        }
 
         entries[contentKey] = Entry(
             cachedAtMs = nowMs,
@@ -126,6 +140,28 @@ internal object StreamResponseCache {
             payloadTimesMs = existingEntry?.payloadTimesMs.orEmpty() + (addonId to nowMs),
         )
         writeEntries(profileId, trimToNewest(entries))
+        return true
+    }
+
+    /**
+     * Whether one add-on's payload fits a title's budget, given what the title already holds.
+     *
+     * An add-on that is already stored may be replaced whatever the title holds: it takes its own
+     * space back, so the budget would otherwise freeze a title at its first saved answers forever.
+     */
+    internal fun payloadFitsTitleBudget(
+        addonAlreadyStored: Boolean,
+        storedAddonCount: Int,
+        storedCharsWithoutThisAddon: Int,
+        payloadLength: Int,
+        maxAddonPayloadChars: Int = MaxAddonPayloadChars,
+        maxAddonsPerTitle: Int = MaxAddonsPerContent,
+        maxCharsPerTitle: Int = MaxContentChars,
+    ): Boolean {
+        if (payloadLength <= 0 || payloadLength > maxAddonPayloadChars) return false
+        if (addonAlreadyStored) return true
+        return storedAddonCount < maxAddonsPerTitle &&
+            storedCharsWithoutThisAddon + payloadLength <= maxCharsPerTitle
     }
 
     fun clear(profileId: Int) {

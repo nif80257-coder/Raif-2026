@@ -111,6 +111,64 @@ class AddonManifestExtrasTest {
         assertTrue(visibility.isChoice)
         assertEquals(listOf("always", "never"), visibility.options)
     }
+
+    @Test
+    fun `a logo at the host root is resolved against the host and not the manifest folder`() {
+        val manifest = AddonManifestParser.parse(
+            manifestUrl = "https://example.com/addons/one/manifest.json",
+            payload = """
+                {
+                  "id": "org.example.one",
+                  "version": "1.0.0",
+                  "name": "One",
+                  "resources": ["stream"],
+                  "types": ["movie"],
+                  "logo": "/assets/logo.png"
+                }
+            """.trimIndent(),
+        )
+
+        assertEquals("https://example.com/assets/logo.png", manifest.logoUrl)
+    }
+
+    @Test
+    fun `a logo beside the manifest keeps the manifest folder`() {
+        val manifest = AddonManifestParser.parse(
+            manifestUrl = "https://example.com/addons/one/manifest.json",
+            payload = """
+                {
+                  "id": "org.example.one",
+                  "version": "1.0.0",
+                  "name": "One",
+                  "resources": ["stream"],
+                  "types": ["movie"],
+                  "logo": "logo.png"
+                }
+            """.trimIndent(),
+        )
+
+        assertEquals("https://example.com/addons/one/logo.png", manifest.logoUrl)
+    }
+
+    @Test
+    fun `an unreadable resources or catalogs entry does not fail the manifest`() {
+        val manifest = AddonManifestParser.parse(
+            manifestUrl = "https://example.com/manifest.json",
+            payload = """
+                {
+                  "id": "org.example.odd",
+                  "version": "1.0.0",
+                  "name": "Odd",
+                  "types": ["movie"],
+                  "resources": ["stream", ["catalog"], 42, {"name": "meta", "types": ["movie"]}],
+                  "catalogs": [["not a catalog"], {"type": "movie", "id": "top"}, {"name": "no id"}]
+                }
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("stream", "meta"), manifest.resources.map { it.name })
+        assertEquals(listOf("top"), manifest.catalogs.map { it.id })
+    }
 }
 
 

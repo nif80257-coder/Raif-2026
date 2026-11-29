@@ -91,14 +91,16 @@ internal object StreamPrefetcher {
         }
         job?.cancel()
         job = scope.launch {
-            val warmed = runWarm(
+            val outcome = runWarm(
                 profileId = profileId,
                 type = type,
                 videoId = titleId,
                 contentKey = contentKey,
             )
-            // "Nothing here" is remembered too, so the next launch does not ask all of them again.
-            if (warmed == 0) StreamResponseCache.markChecked(profileId, contentKey)
+            // "Nothing here" is remembered only when no source answered at all: a title whose
+            // answers were too big for the cache had answers, and remembering it for a day would
+            // leave it uncached on the next visits.
+            if (outcome.answered == 0) StreamResponseCache.markChecked(profileId, contentKey)
         }
     }
 
@@ -111,12 +113,23 @@ internal object StreamPrefetcher {
         job = null
     }
 
+    /**
+     * What one warm-up produced: how many sources answered, and how many answers were kept.
+     *
+     * They differ: an answer bigger than the cache's per-answer budget is not kept, and a title where
+     * every source answered like that is not a title where nothing was found.
+     */
+    private data class WarmOutcome(val answered: Int, val stored: Int)
+
+    /** One warm fetch: whether the source answered, and whether its answer was kept. */
+    private data class WarmAnswer(val answered: Boolean, val stored: Boolean)
+
     private suspend fun runWarm(
         profileId: Int,
         type: String,
         videoId: String,
         contentKey: String,
-    ): Int {
+    ): WarmOutcome {
         val failureSnapshot = AddonFailureMemory.snapshot()
         val silentManifestUrls = AddonSilentSourceMemory.silentManifestUrls(profileId)
         val targets = AddonRepository.uiState.value.addons.enabledAddons()
@@ -135,10 +148,10 @@ internal object StreamPrefetcher {
                     manifest = manifest,
                 )
             }
-        if (targets.isEmpty()) return 0
+        if (targets.isEmpty()) return WarmOutcome(answered = 0, stored = 0)
 
         log.d { "Warming ${targets.size} sources for $contentKey" }
-        val warmed = coroutineScope {
+        val answers = coroutineScope {
             targets.map { addon ->
                 async {
                     val url = buildAddonResourceUrl(
@@ -152,27 +165,29 @@ internal object StreamPrefetcher {
                             fetchStreamSourcePayload(url = url, forceRefresh = false)
                         }.fold(
                             onSuccess = { payload ->
-                                StreamResponseCache.save(
+                                val stored = StreamResponseCache.save(
                                     profileId = profileId,
                                     contentKey = contentKey,
                                     addonId = addon.addonId,
                                     payload = payload,
                                 )
-                                true
+                                WarmAnswer(answered = true, stored = stored)
                             },
                             onFailure = { failure ->
                                 // Not recorded in the failure memory: this is an extra question,
                                 // and counting it would let a warm-up pause a source the viewer
                                 // never actually asked for.
                                 log.d { "Warm fetch failed for ${addon.addonName}: ${failure.message}" }
-                                false
+                                WarmAnswer(answered = false, stored = false)
                             },
                         )
                     }
                 }
-            }.awaitAll().count { it }
+            }.awaitAll()
         }
-        log.d { "Warmed $warmed of ${targets.size} sources for $contentKey" }
-        return warmed
+        val stored = answers.count { answer -> answer.stored }
+        val answered = answers.count { answer -> answer.answered }
+        log.d { "Warmed $stored of ${targets.size} sources for $contentKey ($answered answered)" }
+        return WarmOutcome(answered = answered, stored = stored)
     }
 }

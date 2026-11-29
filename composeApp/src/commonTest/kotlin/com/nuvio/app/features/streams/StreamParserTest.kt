@@ -316,4 +316,26 @@ class StreamParserTest {
         assertEquals(null, stream.youTubeIdToResolve)
         assertEquals("https://example.com/video.mp4", stream.playableDirectUrl)
     }
+
+    @Test
+    fun `parse drops an info hash the p2p engine cannot start`() {
+        val streams = StreamParser.parse(
+            payload = """
+                {"streams":[
+                  {"infoHash":"not-a-hash"},
+                  {"infoHash":"0123456789abcdef0123456789abcdef01234567"},
+                  {"infoHash":"not-a-hash","url":"https://cdn.example/video.mp4"}
+                ]}
+            """.trimIndent(),
+            addonName = "Addon",
+            addonId = "addon.id",
+        )
+
+        // The row with nothing but a bad hash leaves the list; the row that also has a link stays,
+        // playing from that link rather than from a torrent the engine would refuse.
+        assertEquals(2, streams.size)
+        assertEquals("0123456789abcdef0123456789abcdef01234567", streams.first().infoHash)
+        assertEquals("https://cdn.example/video.mp4", streams.last().playableDirectUrl)
+        assertEquals(null, streams.last().infoHash)
+    }
 }

@@ -240,7 +240,12 @@ private fun String?.extractTorrentSchemeFileIdx(): Int? {
         ?.toIntOrNull()
 }
 
-private fun String.isValidInfoHash(): Boolean =
+/**
+ * Whether a `infoHash` is a hash the p2p engine can start: forty hex characters, or the thirty-two
+ * of a base32 info hash. Read by the parser before a row is kept, and by the field readers since
+ * both answers name a torrent by it.
+ */
+internal fun String.isValidInfoHash(): Boolean =
     (length == 40 && all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' }) ||
         (length == 32 && all { it in '2'..'7' || it.lowercaseChar() in 'a'..'z' })
 
@@ -377,6 +382,10 @@ data class AddonStreamGroup(
     val error: String? = null,
     /** How long this source took to answer, when this load measured it. */
     val speedMs: Long? = null,
+    /** How many of this source's providers were not asked: resting after failures, or held back. */
+    val unaskedProviders: Int = 0,
+    /** How many of this source's providers were asked and answered this load. */
+    val answeredProviders: Int = 0,
 )
 
 /** A source the app asked that answered successfully without a single playable link. */
@@ -392,10 +401,15 @@ data class StreamEmptyAnswer(
  * why it failed. What remains is the case the user cannot see: a source that replied "there is
  * nothing here" and left the sheet shorter with no explanation at all, which reads as the app
  * having a bug or the title being missing rather than those sources having no links.
+ *
+ * A source whose every provider was not asked was never answered ([AddonStreamGroup.unaskedProviders]),
+ * so it is left out: listing it here claims an answer that no provider gave.
  */
 internal fun List<AddonStreamGroup>.emptyAnswerSources(): List<StreamEmptyAnswer> =
     mapNotNull { group ->
         if (group.isLoading || !group.error.isNullOrBlank() || group.streams.isNotEmpty()) {
+            null
+        } else if (group.unaskedProviders > 0 && group.answeredProviders == 0) {
             null
         } else {
             StreamEmptyAnswer(addonId = group.addonId, addonName = group.addonName)
@@ -434,10 +448,17 @@ data class StreamsUiState(
      * Autoplay and the warm-up read [groups] instead — they need every candidate.
      */
     val visibleGroups: List<AddonStreamGroup>
-        get() = if (StreamDisplayPreferences.oneLinkPerQualityPerSource(ProfileRepository.activeProfileId)) {
-            filteredGroups.showingOneLinkPerQualityPerSource()
-        } else {
-            filteredGroups
+        get() {
+            val shown = if (StreamDisplayPreferences.oneLinkPerQualityPerSource(ProfileRepository.activeProfileId)) {
+                filteredGroups.showingOneLinkPerQualityPerSource()
+            } else {
+                filteredGroups
+            }
+            // A release that failed to open is kept for a day and moved below the copies that have
+            // not, so the sheet does not offer the same dead file first on the next open.
+            return shown.withFailedReleasesLast(
+                StreamReleaseFailureMemory.restedReleaseKeys(ProfileRepository.activeProfileId),
+            )
         }
 
     val allStreams: List<StreamItem>

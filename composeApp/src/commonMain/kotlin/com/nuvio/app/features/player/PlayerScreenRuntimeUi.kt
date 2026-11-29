@@ -247,6 +247,9 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                             scrubbingPositionMs = null
                             controlsVisible = !playerControlsLocked
                             removeFailedStreamFromCache()
+                            // The refresh and the failover both declined: this release is the one
+                            // that failed, so the sheet moves it below the copies that have not.
+                            rememberFailedRelease()
                         }
                     },
                 )

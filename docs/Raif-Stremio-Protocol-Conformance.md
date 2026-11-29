@@ -3,6 +3,26 @@
 Read against `Stremio/stremio-addon-sdk/docs/protocol.md` (specification read as a document; no code
 was copied from Stremio, `stremio-core`, `stremio-addon-sdk` or `stremio-video`).
 
+## Stream object — what Raif reads
+
+Checked against `stremio-addon-sdk/docs/api/responses/stream.md`.
+
+| Field | Raif |
+|---|---|
+| `url`, `infoHash` + `fileIdx`, `ytId`, `externalUrl` | read (`streams/StreamParser.kt`); `fileIdx` absent means "the largest file", which the p2p engine takes as the default |
+| `name`, `title`, `description` | read, `title` kept as a fallback for `description` |
+| `subtitles` (per-stream) | not read — Raif asks the subtitle addons itself (`player/AddonSubtitleLoader.kt`), so a per-stream list would be a second, conflicting source |
+| `sources` (trackers / DHT nodes) | read as `tracker:` entries only; DHT nodes are ignored, since the p2p engine carries its own DHT |
+| `behaviorHints.bingeGroup` | read (`BingeGroupCacheRepository`) |
+| `behaviorHints.notWebReady` | read, and set true whenever `proxyHeaders` is present, as the spec requires |
+| `behaviorHints.proxyHeaders` | read, request and response headers both |
+| `behaviorHints.videoHash`, `videoSize`, `filename` | read, and passed to the subtitle addons |
+| `behaviorHints.countryWhitelist` | not read — no per-country filtering in the app |
+| `nzbUrl`, `servers`, `rarUrls`, `zipUrls`, `7zipUrls`, `tgzUrls`, `tarUrls`, `fileMustInclude` | **not supported**: Usenet and archive playback. A stream that offers only these is dropped by the parser rather than offered and failing in mpv |
+
+The last row is a deliberate limit, not an oversight: Raif plays `https` links and torrents through
+its own p2p engine, and adding a Usenet client or an archive unpacker is a server-sized feature.
+
 ## Resources
 
 | Resource | State | Where |
