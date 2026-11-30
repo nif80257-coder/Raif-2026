@@ -571,3 +571,29 @@ error: Unable to resolve module dependency: 'CinemaxKit' (in target 'CINEMAXTest
 أُغلقت. ما لا أستطيع إثباته هو سلوك الواجهة على جهاز: لا مُحاكي على جهاز البناء (`simctl` فارغ)،
 ولا أرى الشاشة. تبقى بنود معروفة تحتاج جهازًا: مفتاح TMDB في Keychain، ووصل واجهة Compose،
 وإشعار `InterfaceSwitch` بلا مستمع.
+
+
+
+### 21. المفتاح إلى Keychain، وسطح Compose الميت (البناء ٣١١)
+
+**١) مفتاح TMDB صار في Keychain.** كان `NuvioProviderStore.loadTmdbApiKey()` يقرأ من
+`Settings` (ملف التفضيلات)، فمفتاح المستخدم يُخزَّن نصًّا في `NSUserDefaults`. أُضيف
+`composeApp/src/commonMain/kotlin/com/cinemax/app/core/SecretStore.kt` (`expect object` بـ`read`/`write`)
+و`composeApp/src/iosMain/kotlin/com/cinemax/app/core/SecretStore.ios.kt` (Keychain،
+`kSecClassGenericPassword`، `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`، وكل رفض يعود
+`null`/`false` بدل أن يرمي). و`NuvioProviderStore` صار:
+
+- `loadTmdbApiKey()` يقرأ Keychain أولًا، ثم يهاجر قيمة الإعدادات القديمة مرة واحدة ويحذفها.
+- `saveTmdbApiKey()` يكتب في Keychain ويحذف نسخة الإعدادات؛ وإن رفض الـKeychain يبقى المفتاح في
+  الإعدادات حتى لا يضيع ما كتبه المشاهد.
+
+**٢) سطح Compose الميت أُغلق:** `InterfaceSwitch.kt` و`InterfaceSwitch.ios.kt` (إشعار
+`CinemaxSwitchInterface` بلا مستمع) وزرّ «الواجهة الجديدة (SwiftUI)» واستيراده في `CinemaxShell.kt` —
+أُزيلت. لا شيء في التطبيق كان يقرأ ذلك الإشعار.
+
+**تحقّق:** `xcode_build` نجح مرتين (Kotlin ثم Swift، Debug) بعد التغييرين، ثم Release وتوقيع ورفع،
+و`curl`: صفحة `200`، `/app.ipa` `200` بـ `content-length: 34997999`، `bundle-version = 311`.
+
+**ما لم يُتحقَّق:** قراءة المفتاح من Keychain على جهاز حقيقي — أول تشغيل بعد التثبيت يهاجر القيمة
+القديمة؛ إن رفض الـKeychain يبقى المفتاح في الإعدادات ويظهر في شاشة TMDB كما هو. ولا مُحاكي على جهاز
+البناء لتشغيل الاختبارات.

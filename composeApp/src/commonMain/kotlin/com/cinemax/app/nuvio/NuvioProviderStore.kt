@@ -1,5 +1,6 @@
 package com.cinemax.app.nuvio
 
+import com.cinemax.app.core.SecretStore
 import com.russhwolf.settings.Settings
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -30,10 +31,32 @@ class NuvioProviderStore(
         settings.putString(ENABLED, keys.sorted().joinToString("\n"))
     }
 
-    fun loadTmdbApiKey(): String = settings.getString(TMDB_KEY, "")
+    fun loadTmdbApiKey(): String {
+        // The Keychain first. The settings value is what an earlier build wrote,
+        // and it is moved into the Keychain once, then removed from the file.
+        val stored = SecretStore.read(TMDB_SECRET)?.trim()
+        if (!stored.isNullOrEmpty()) return stored
+        val legacy = settings.getString(TMDB_KEY, "").trim()
+        if (legacy.isNotEmpty() && SecretStore.write(TMDB_SECRET, legacy)) {
+            settings.remove(TMDB_KEY)
+        }
+        return legacy
+    }
 
     fun saveTmdbApiKey(value: String) {
-        settings.putString(TMDB_KEY, value.trim())
+        val trimmed = value.trim()
+        if (trimmed.isEmpty()) {
+            SecretStore.write(TMDB_SECRET, null)
+            settings.remove(TMDB_KEY)
+            return
+        }
+        if (SecretStore.write(TMDB_SECRET, trimmed)) {
+            settings.remove(TMDB_KEY)
+        } else {
+            // A Keychain that refuses must not lose what the viewer typed: the
+            // key stays in the settings file until a later write succeeds.
+            settings.putString(TMDB_KEY, trimmed)
+        }
     }
 
     fun loadTmdbId(itemId: String): String? =
@@ -55,6 +78,8 @@ class NuvioProviderStore(
         const val REPOSITORIES = "cinemax.nuvio.repositories.v1"
         const val ENABLED = "cinemax.nuvio.enabled.v1"
         const val TMDB_KEY = "cinemax.nuvio.tmdb.key"
+        /** The Keychain item the TMDB key lives in; the settings key above is the fallback. */
+        const val TMDB_SECRET = "tmdb.apiKey"
         const val TMDB_CACHE_PREFIX = "cinemax.nuvio.tmdb.id."
         const val TMDB_IDS = "cinemax.nuvio.tmdb.ids.v1"
         const val MAX_TMDB_IDS = 400
