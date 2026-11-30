@@ -8849,9 +8849,26 @@ struct DetailView: View {
     private func sourceRow(_ stream: StreamChoice) -> some View {
         Button {
             Haptics.tap()
-            // A torrent row has no file this app can open: it stays a row that
-            // says why, instead of handing the player an empty address.
-            guard stream.isPlayable || stream.externalUrl != nil else { return }
+            // A torrent row has no file this app opens: the magnet is handed to
+            // a torrent client the viewer already installed, and a phone without
+            // one is told exactly that, instead of the tap doing nothing at all.
+            if !stream.isPlayable, stream.externalUrl == nil {
+                let hash = stream.infoHash ?? ""
+                let magnet = stream.url.hasPrefix("magnet:")
+                    ? stream.url
+                    : (hash.isEmpty ? "" : "magnet:?xt=urn:btih:" + hash)
+                if let url = URL(string: magnet) {
+                    UIApplication.shared.open(url, options: [:]) { opened in
+                        guard !opened else { return }
+                        Task { @MainActor in
+                            copied = "مصدر تورنت: ثبّت تطبيق تورنت ليفتح الرابط، أو اختر مصدرًا مباشرًا."
+                        }
+                    }
+                } else {
+                    copied = "هذا المصدر يحتاج محرّك تورنت، ولا رابط فيه."
+                }
+                return
+            }
             // A row that only points at a page opens that page, instead of trying to
             // play something that was never a file and failing without a word.
             if let external = stream.externalUrl, let url = URL(string: external) {
