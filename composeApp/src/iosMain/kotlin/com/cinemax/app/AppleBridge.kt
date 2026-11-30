@@ -1936,23 +1936,9 @@ class CinemaxAppleBridge {
         }
     }
 
-    /**
-     * Remembers which interface the viewer chose and tells the host to rebuild its
-     * root: the SwiftUI shell observes CN_SWITCH_NOTIFICATION.
-     */
-    fun switchInterface(classic: Boolean) {
-        NSUserDefaults.standardUserDefaults.setBool(classic, CLASSIC_INTERFACE_KEY)
-        NSNotificationCenter.defaultCenter.postNotificationName(CN_SWITCH_NOTIFICATION, null)
-    }
-
-    fun isClassicInterfaceSelected(): Boolean =
-        NSUserDefaults.standardUserDefaults.boolForKey(CLASSIC_INTERFACE_KEY)
-
     fun versionLabel(): String = appVersionLabel()
 
     private companion object {
-        const val CLASSIC_INTERFACE_KEY = "cinemax.ui.classic"
-        const val CN_SWITCH_NOTIFICATION = "CinemaxSwitchInterface"
         const val SHELVES_CACHE_KEY = "cinemax.apple.shelves.v1"
         /** How long one addon may take before the list moves on without it. */
         const val ADDON_BUDGET_MS = 7_000L

@@ -515,3 +515,28 @@ error: Unable to resolve module dependency: 'CinemaxKit' (in target 'CINEMAXTest
 
 **ما تُحقّق:** `xcode_build` نجح (Kotlin ثم Swift، Debug)، ثم Release وتوقيع ورفع، و`curl` على
 `/app.ipa` أعاد `200`. لم يُشغَّل التطبيق ولم تُعايَن الشاشة.
+
+
+
+### 19. جولة تصحيح أوسع (البناء ٣٠٩)
+
+**ما أُصلح:**
+
+1. **العدّ كان يعدّ المكرر مرتين:** عدّادا «فيلمًا وصل» و«مسلسلاً وصل» كانا `flatMap(\.items).count`،
+   فالعنوان الذي يرد من إضافتين يُحسب مرتين. صار `Set(… .map(\.id)).count`.
+2. **فشل التحميل بلا مخرج:** `emptyState` في الرئيسية كان يعطي زرًا واحدًا «افتح الإعدادات»، فمصدر
+   بطيء لا ميت كان يترك المشاهد بلا إعادة محاولة. صار فيها «أعد المحاولة» ينادي `model.load(force: true)`
+   بجانب زر الإعدادات.
+3. **فشل البحث كان سطرًا رماديًا فقط:** صار رسالةً مع زر «أعد المحاولة» يعيد تشغيل البحث نفسه.
+4. **شيفرة ميتة في الجسر:** `switchInterface` و`isClassicInterfaceSelected` و`CLASSIC_INTERFACE_KEY`
+   و`CN_SWITCH_NOTIFICATION` في `AppleBridge.kt` — لم يبقَ لها نداء من Swift بعد حذف مفتاح
+   «الواجهة الكلاسيكية» — أُزيلت.
+
+**تحقّق:** `xcode_build` نجح (Kotlin ثم Swift، Debug)، ثم Release وتوقيع ورفع، و`curl`: صفحة `200`،
+`/app.ipa` `200` بـ `content-length: 34987647`، `bundle-version = 309`. أول رابط صدر في هذه الجولة
+أعاد `410` فأُصدر غيره وتحقّق.
+
+**يبقى مفتوحًا (معروف بالضبط، لا مُخفى):** مفتاح TMDB في `UserDefaults` لا Keychain (يحتاج جولة على
+جهاز)؛ واجهة Compose داخل التطبيق غير موصولة بـSwiftUI (`MainViewController()` لا يُنادى)؛
+`InterfaceSwitch.ios.kt` ينشر إشعارًا لا مستمع له من SwiftUI؛ ولا اختبارات تُشغَّل على جهاز البناء
+(`xcrun simctl list devices available` فارغ).

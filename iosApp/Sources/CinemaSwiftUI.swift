@@ -2827,9 +2827,29 @@ struct CinematicHomeView: View {
             Text(message)
                 .font(.system(size: 14))
                 .foregroundStyle(CinemaTheme.muted)
-            Button("افتح الإعدادات") { selection = 3 }
-                .buttonStyle(.borderedProminent)
-                .tint(CinemaTheme.accent)
+            // A failed load left the viewer with one way out, and it led to
+            // settings: a source that was slow, not dead, had no retry at all.
+            HStack(spacing: 10) {
+                Button {
+                    Haptics.tap()
+                    Task { await model.load(force: true) }
+                } label: {
+                    Label("أعد المحاولة", systemImage: "arrow.clockwise")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 9)
+                        .background(CinemaTheme.accent, in: Capsule())
+                }
+                .buttonStyle(CinemaPressStyle())
+                Button("افتح الإعدادات") { selection = 3 }
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 9)
+                    .background(Color.white.opacity(0.10), in: Capsule())
+                    .buttonStyle(.plain)
+            }
         }
         .padding(24)
     }
@@ -9105,7 +9125,8 @@ final class SearchModel: ObservableObject {
     @Published var results: [CinemaItem] = []
     @Published var loading = false
     @Published var error: String?
-    /// How many sources have answered the live search so far.
+    /// How many sources have answered the live search so far. The line under the
+    /// field reads it while the run goes on, so it stays.
     @Published var answered = 0
 
     private var task: Task<Void, Never>?
@@ -9380,7 +9401,27 @@ struct SearchView: View {
                     }
 
                     if let error = model.error, ranked.isEmpty, !model.loading {
-                        Text(error).font(.system(size: 13)).foregroundStyle(CinemaTheme.muted).padding(20)
+                        // A search that failed used to print one grey line and
+                        // nothing else: the viewer had to retype the query.
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text(error)
+                                .font(.system(size: 13))
+                                .foregroundStyle(CinemaTheme.muted)
+                            Button {
+                                Haptics.tap()
+                                searchTask?.cancel()
+                                searchTask = Task { await model.run(query) }
+                            } label: {
+                                Label("أعد المحاولة", systemImage: "arrow.clockwise")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.black)
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 9)
+                                    .background(CinemaTheme.accent, in: Capsule())
+                            }
+                            .buttonStyle(CinemaPressStyle())
+                        }
+                        .padding(20)
                     } else if ranked.isEmpty {
                         if !model.loading {
                             if arabicTyped, CinemaAPI.shared.tmdbKey.isEmpty {
@@ -11947,8 +11988,8 @@ struct PosterWallHomeView: View {
 
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 10) {
-                        counter("\(model.shelves.flatMap(\.items).filter { $0.type == "movie" }.count)", "فيلمًا وصل")
-                        counter("\(model.shelves.flatMap(\.items).filter { $0.type == "series" }.count)", "مسلسلاً وصل")
+                        counter("\(Set(model.shelves.flatMap(\.items).filter { $0.type == "movie" }.map(\.id)).count)", "فيلمًا وصل")
+                        counter("\(Set(model.shelves.flatMap(\.items).filter { $0.type == "series" }.map(\.id)).count)", "مسلسلاً وصل")
                         counter("\(model.channels)", "قناة")
                     }
                     // No addon publishes how large its library is, so the number
