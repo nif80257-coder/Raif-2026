@@ -471,7 +471,7 @@ class CinemaxAppleBridge {
                         async {
                             addon.catalogs
                                 .filter { it.supportsExtra("search") }
-                                .take(2)
+                                .take(MAX_SEARCH_CATALOGS_PER_ADDON)
                                 .map { catalog ->
                                     try {
                                         withTimeoutOrNull(6_000) {
@@ -493,12 +493,12 @@ class CinemaxAppleBridge {
                     }.awaitAll().flatten()
                 }
                 for (item in fromAddons) {
-                    if (found.size >= 120) break
+                    if (found.size >= MAX_SEARCH_RESULTS) break
                     if (seen.add(item.id)) found += itemOf(item)
                 }
                 onDone(
                     json.encodeToString(
-                        AppleShelves(listOf(AppleShelf("search", "نتائج البحث", found.take(120))))
+                        AppleShelves(listOf(AppleShelf("search", "نتائج البحث", found.take(MAX_SEARCH_RESULTS))))
                     )
                 )
             } catch (error: Throwable) {
@@ -572,7 +572,7 @@ class CinemaxAppleBridge {
                     async {
                         addon.catalogs
                             .filter { it.supportsExtra("search") }
-                            .take(2)
+                            .take(MAX_SEARCH_CATALOGS_PER_ADDON)
                             .map { catalog ->
                                 try {
                                     withTimeoutOrNull(6_000) {
@@ -595,14 +595,14 @@ class CinemaxAppleBridge {
                 }
                 for (hits in perAddon) {
                     for (item in hits.await()) {
-                        if (found.size >= 120) break
+                        if (found.size >= MAX_SEARCH_RESULTS) break
                         if (seen.add(item.id)) found += item
                     }
                     publish()
                 }
                 onDone(
                     json.encodeToString(
-                        AppleShelves(listOf(AppleShelf("search", "نتائج البحث", found.take(120))))
+                        AppleShelves(listOf(AppleShelf("search", "نتائج البحث", found.take(MAX_SEARCH_RESULTS))))
                     )
                 )
             } catch (error: Throwable) {
@@ -1964,6 +1964,16 @@ class CinemaxAppleBridge {
         const val BREAKER_FAILURES = 3
         /** How long it is left alone, in milliseconds. */
         const val BREAKER_OPEN_MS = 10L * 60L * 1000L
+        /** How many of one addon's searchable catalogues a search asks. */
+        const val MAX_SEARCH_CATALOGS_PER_ADDON = 8
+
+        /**
+         * The most rows one search keeps. It is a guard against a runaway
+         * answer, not a display size: a cap of 120 used to cut a search short
+         * while addons still had titles to give.
+         */
+        const val MAX_SEARCH_RESULTS = 400
+
         const val SOURCE_HEALTH_KEY = "cinemax.sourceHealth.v1"
     }
 }

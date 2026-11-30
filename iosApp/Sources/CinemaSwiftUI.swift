@@ -2977,20 +2977,30 @@ struct PlayerDeck<MenuContent: View>: View {
 
     private var shownPosition: Double { scrubbing ? scrubValue : position }
 
-    /// Frosted glass over a dark tint: the panel reads on a bright scene and
-    /// never turns into a flat black bar across the picture.
+    /// Frosted glass over a dark tint, with a line of the accent running along
+    /// its top edge: the panel reads on a bright scene, never turns into a flat
+    /// black bar, and looks lit rather than laid over the film.
     private var panel: some View {
-        RoundedRectangle(cornerRadius: 28, style: .continuous)
+        RoundedRectangle(cornerRadius: 30, style: .continuous)
             .fill(.ultraThinMaterial)
             .overlay(
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .fill(Color.black.opacity(0.38))
+                RoundedRectangle(cornerRadius: 30, style: .continuous)
+                    .fill(Color.black.opacity(0.34))
             )
+            .overlay(alignment: .top) {
+                LinearGradient(
+                    colors: [.clear, CinemaTheme.accent.opacity(0.55), .clear],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+                .frame(height: 1)
+                .padding(.horizontal, 30)
+            }
             .overlay(
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 30, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
             )
-            .shadow(color: .black.opacity(0.45), radius: 26, y: 12)
+            .shadow(color: .black.opacity(0.5), radius: 28, y: 14)
     }
 
     var body: some View {
@@ -3124,19 +3134,22 @@ struct PlayerDeck<MenuContent: View>: View {
             ZStack {
                 Circle()
                     .fill(CinemaTheme.accent)
-                    .frame(width: 58, height: 58)
-                    .shadow(color: CinemaTheme.accent.opacity(0.45), radius: 16, y: 4)
+                    .frame(width: 62, height: 62)
+                    .shadow(color: CinemaTheme.accent.opacity(0.55), radius: 20, y: 6)
+                Circle()
+                    .strokeBorder(Color.white.opacity(0.28), lineWidth: 1)
+                    .frame(width: 62, height: 62)
                 if buffering {
                     ProgressView()
                         .tint(.black)
                         .scaleEffect(0.9)
                 } else {
                     Image(systemName: playing ? "pause.fill" : "play.fill")
-                        .font(.system(size: 24, weight: .heavy))
+                        .font(.system(size: 25, weight: .heavy))
                         .foregroundStyle(.black)
                 }
             }
-            .frame(width: 58, height: 58)
+            .frame(width: 62, height: 62)
             .contentShape(Circle())
         }
         .buttonStyle(CinemaPressStyle())
@@ -11932,10 +11945,19 @@ struct PosterWallHomeView: View {
 
                 FilterChipsBar(model: model)
 
-                HStack(spacing: 10) {
-                    counter("\(model.shelves.flatMap(\.items).filter { $0.type == "movie" }.count)", "أفلام")
-                    counter("\(model.shelves.flatMap(\.items).filter { $0.type == "series" }.count)", "مسلسلات")
-                    counter("\(model.channels)", "قنوات")
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 10) {
+                        counter("\(model.shelves.flatMap(\.items).filter { $0.type == "movie" }.count)", "فيلمًا وصل")
+                        counter("\(model.shelves.flatMap(\.items).filter { $0.type == "series" }.count)", "مسلسلاً وصل")
+                        counter("\(model.channels)", "قناة")
+                    }
+                    // No addon publishes how large its library is, so the number
+                    // here is what its first page handed over. Calling it a
+                    // library total made 105 films and 120 series look wrong.
+                    Text("الأعداد لما وصل من أول صفحة في كل إضافة أو مصدر، لا إجمالي مكتباتها.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(CinemaTheme.tertiary)
+                        .lineLimit(2)
                 }
                 .padding(.horizontal, 20)
 
