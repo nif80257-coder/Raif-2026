@@ -3051,6 +3051,10 @@ struct PlayerDeck<MenuContent: View>: View {
         .background(panel)
         .padding(.horizontal, 12)
         .padding(.bottom, 6)
+        // A phone held upright gets the whole width; an iPad or a landscape
+        // window gets the same deck in the middle instead of a bar stretched
+        // from edge to edge under the picture.
+        .frame(maxWidth: 560)
     }
 
     /// The chapter name, the note a tap left, and the sleep timer — each one
