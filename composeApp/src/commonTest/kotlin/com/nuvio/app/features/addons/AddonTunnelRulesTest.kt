@@ -102,11 +102,15 @@ class AddonTunnelRulesTest {
 
     @Test
     fun `a plain request that names no path seeks the root`() {
-        val plain = parseAddonTunnelPlainRequest(
+        val bare = parseAddonTunnelPlainRequest(
+            "GET http://addons.example.org HTTP/1.1\r\nHost: addons.example.org\r\n\r\n",
+        )
+        assertEquals("GET / HTTP/1.1\r\nHost: addons.example.org\r\n\r\n", bare?.head)
+
+        val query = parseAddonTunnelPlainRequest(
             "GET http://addons.example.org?x=1 HTTP/1.1\r\nHost: addons.example.org\r\n\r\n",
         )
-
-        assertTrue(plain?.head?.startsWith("GET /?x=1 HTTP/1.1") == true)
+        assertTrue(query?.head?.startsWith("GET /?x=1 HTTP/1.1") == true)
     }
 
     @Test

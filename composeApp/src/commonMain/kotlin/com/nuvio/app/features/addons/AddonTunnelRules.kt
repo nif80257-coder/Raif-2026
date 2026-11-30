@@ -71,7 +71,13 @@ internal fun parseAddonTunnelPlainRequest(head: String): AddonTunnelPlainRequest
     if (!authorityIsWellFormed(authority)) return null
     val target = parseAddonTunnelAuthority(authority, defaultPort = AddonTunnelDefaultHttpPort) ?: return null
 
-    val path = remainder.substring(authorityEnd).ifEmpty { "/" }
+    // Origin form always begins with a slash: `http://host?x=1` has to reach the server as `/?x=1`.
+    val originTarget = remainder.substring(authorityEnd)
+    val path = when {
+        originTarget.isEmpty() -> "/"
+        originTarget.startsWith("/") -> originTarget
+        else -> "/$originTarget"
+    }
     val rewritten = buildString {
         append(method).append(' ').append(path).append(' ').append(version)
         lines.drop(1).forEach { line -> append("\r\n").append(line) }
