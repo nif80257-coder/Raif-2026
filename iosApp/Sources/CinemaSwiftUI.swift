@@ -1285,10 +1285,6 @@ final class CinemaAPI {
         })
         return answered ? result : false
     }
-
-    func useClassicInterface() {
-        bridge.switchInterface(classic: true)
-    }
 }
 
 // MARK: - The free set
@@ -1883,9 +1879,12 @@ struct SectionHeader: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title)
-                .font(.system(size: 20, weight: .bold))
-                .foregroundStyle(.white)
+            VStack(alignment: .leading, spacing: 7) {
+                Text(title)
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(.white)
+                BeamRule()
+            }
             Spacer()
             if let action {
                 Button("المزيد", action: action)
@@ -1920,6 +1919,15 @@ struct PosterCard: View {
                             RoundedRectangle(cornerRadius: CinemaTheme.posterRadius, style: .continuous)
                                 .strokeBorder(Color.white.opacity(0.07), lineWidth: 1)
                         )
+                        .overlay {
+                            if saved || progress > 0.01 {
+                                BorderBeam(
+                                    cornerRadius: CinemaTheme.posterRadius,
+                                    lineWidth: 1.1,
+                                    duration: saved ? 4 : 5.5
+                                )
+                            }
+                        }
                     LinearGradient(
                         colors: [.clear, .black.opacity(0.55)],
                         startPoint: .center,
@@ -2243,67 +2251,6 @@ private struct HeroSlide: View {
             let colors = await PaletteSampler.colors(for: item.posterURL)
             if !colors.isEmpty { onPalette(colors) }
         }
-    }
-}
-
-// MARK: - Floating tab bar
-
-struct FloatingTabBar: View {
-    @Binding var selection: Int
-    var libraryBadge: Int = 0
-
-    private let tabs: [(icon: String, title: String)] = [
-        ("house.fill", "الرئيسية"),
-        ("magnifyingglass", "البحث"),
-        ("square.stack.fill", "مكتبتي"),
-        ("slider.horizontal.3", "الإعدادات")
-    ]
-
-    var body: some View {
-        HStack(spacing: 4) {
-            ForEach(Array(tabs.enumerated()), id: \.offset) { index, tab in
-                Button {
-                    Haptics.select()
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.8)) {
-                        selection = index
-                    }
-                } label: {
-                    VStack(spacing: 3) {
-                        ZStack(alignment: .topTrailing) {
-                            Image(systemName: tab.icon)
-                                .font(.system(size: 17, weight: .semibold))
-                            if index == 2 && libraryBadge > 0 {
-                                Text("\(min(libraryBadge, 99))")
-                                    .font(.system(size: 8, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 4)
-                                    .padding(.vertical, 1)
-                                    .background(CinemaTheme.favourite, in: Capsule())
-                                    .offset(x: 12, y: -6)
-                            }
-                        }
-                        Text(tab.title)
-                            .font(.system(size: 10, weight: .medium))
-                    }
-                    .foregroundStyle(selection == index ? Color.black : CinemaTheme.muted)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .background {
-                        if selection == index {
-                            Capsule().fill(CinemaTheme.accent)
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text(tab.title))
-            }
-        }
-        .padding(6)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(CinemaTheme.hairline, lineWidth: 1))
-        .shadow(color: .black.opacity(0.4), radius: 18, y: 8)
-        .padding(.horizontal, 20)
-        .padding(.bottom, 6)
     }
 }
 
@@ -20903,5 +20850,212 @@ struct DownloadsView: View {
         let minutes = seconds / 60
         if minutes < 60 { return "بقي \(minutes) دقيقة" }
         return "بقي \(minutes / 60) ساعة و\(minutes % 60) دقيقة"
+    }
+}
+
+
+
+// MARK: - Surface effects
+//
+// The effects the web UI libraries are known for, written here in SwiftUI with
+// nothing beyond what the app already ships: the light that travels along a
+// border, the short rule under a heading, the pointer spotlight, the slow aurora
+// field and the shimmer sweep. None of them adds a dependency or changes a
+// layout — each one is an overlay on a view that already exists — and each reads
+// `CinemaxPrefs.reduceMotion`, which keeps the colour and drops the movement.
+
+/// A light that travels around a rounded border, drawn as the border itself.
+/// Drop it in an `overlay` of anything with a corner radius.
+struct BorderBeam: View {
+    var cornerRadius: CGFloat = 16
+    var lineWidth: CGFloat = 1.2
+    var duration: Double = 4.5
+
+    var body: some View {
+        if CinemaxPrefs.reduceMotion {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .strokeBorder(CinemaTheme.accent.opacity(0.22), lineWidth: lineWidth)
+        } else {
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+                let turn = (context.date.timeIntervalSinceReferenceDate / duration)
+                    .truncatingRemainder(dividingBy: 1)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.05), lineWidth: lineWidth)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .strokeBorder(
+                                AngularGradient(
+                                    gradient: Gradient(colors: [.clear, CinemaTheme.accent, .clear]),
+                                    center: .center,
+                                    angle: .degrees(turn * 360)
+                                ),
+                                lineWidth: lineWidth
+                            )
+                    }
+            }
+            .allowsHitTesting(false)
+        }
+    }
+}
+
+/// A short rule under a heading with the same light running through it, so a
+/// shelf's title carries the accent instead of an extra block of colour.
+struct BeamRule: View {
+    var width: CGFloat = 34
+    var height: CGFloat = 2.5
+    var duration: Double = 5
+
+    var body: some View {
+        Capsule(style: .continuous)
+            .fill(CinemaTheme.accent.opacity(0.20))
+            .frame(width: width, height: height)
+            .overlay {
+                if !CinemaxPrefs.reduceMotion {
+                    TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+                        let turn = (context.date.timeIntervalSinceReferenceDate / duration)
+                            .truncatingRemainder(dividingBy: 1)
+                        GeometryReader { proxy in
+                            Capsule(style: .continuous)
+                                .fill(
+                                    LinearGradient(
+                                        colors: [.clear, Color.white.opacity(0.9), .clear],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
+                                )
+                                .frame(width: proxy.size.width * 0.45)
+                                .offset(x: -proxy.size.width * 0.45 + proxy.size.width * 1.45 * turn)
+                        }
+                    }
+                    .clipShape(Capsule(style: .continuous))
+                }
+            }
+            .allowsHitTesting(false)
+    }
+}
+
+/// A soft light that follows the finger over a card. It fades back to the middle
+/// when the touch ends, so a shelf of posters stays still until it is touched.
+struct SpotlightSurface<Content: View>: View {
+    var cornerRadius: CGFloat = CinemaTheme.posterRadius
+    var intensity: Double = 0.30
+    @ViewBuilder var content: Content
+
+    @State private var point: CGPoint?
+
+    var body: some View {
+        content
+            .overlay {
+                GeometryReader { proxy in
+                    let size = CGSize(
+                        width: max(proxy.size.width, 1),
+                        height: max(proxy.size.height, 1)
+                    )
+                    let location = point ?? CGPoint(x: size.width / 2, y: -size.height * 0.3)
+                    RadialGradient(
+                        colors: [CinemaTheme.accent.opacity(intensity), .clear],
+                        center: UnitPoint(
+                            x: location.x / size.width,
+                            y: location.y / size.height
+                        ),
+                        startRadius: 0,
+                        endRadius: max(size.width, size.height) * 0.8
+                    )
+                    .blendMode(.plusLighter)
+                }
+                .allowsHitTesting(false)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in point = value.location }
+                    .onEnded { _ in
+                        withAnimation(.easeOut(duration: 0.35)) { point = nil }
+                    }
+            )
+    }
+}
+
+/// Two or three coloured fields drifting behind a screen, slower and wider than
+/// `AmbientGlow`, which stays the header's own light.
+struct AuroraField: View {
+    var colors: [Color] = [CinemaTheme.accent, Color.blue, Color.purple]
+
+    private var palette: [Color] {
+        colors.isEmpty ? [CinemaTheme.accent] : colors
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            if CinemaxPrefs.reduceMotion {
+                field(in: proxy.size, at: nil)
+            } else {
+                TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { context in
+                    field(in: proxy.size, at: context.date.timeIntervalSinceReferenceDate)
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func field(in size: CGSize, at seconds: Double?) -> some View {
+        ZStack {
+            ForEach(Array(palette.enumerated()), id: \.offset) { index, color in
+                Circle()
+                    .fill(color.opacity(0.26))
+                    .frame(width: max(size.width, size.height) * 0.7)
+                    .blur(radius: 120)
+                    .offset(offset(index: index, in: size, at: phase(for: index, at: seconds)))
+            }
+        }
+    }
+
+    private func phase(for index: Int, at seconds: Double?) -> Double {
+        guard let seconds else { return Double(index) * 0.8 }
+        return seconds * (0.10 + Double(index) * 0.05) + Double(index) * 2.1
+    }
+
+    private func offset(index: Int, in size: CGSize, at phase: Double) -> CGSize {
+        guard !CinemaxPrefs.reduceMotion else {
+            return CGSize(
+                width: size.width * (index == 0 ? -0.22 : 0.24),
+                height: size.height * (index == 0 ? -0.20 : 0.05)
+            )
+        }
+        return CGSize(
+            width: cos(phase) * size.width * 0.26,
+            height: sin(phase) * size.height * 0.20
+        )
+    }
+}
+
+/// A band of light crossing a view, for a skeleton that is still loading.
+struct ShimmerSweep: View {
+    var duration: Double = 1.8
+    var bandWidth: CGFloat = 0.35
+    var brightness: Double = 0.16
+
+    var body: some View {
+        if CinemaxPrefs.reduceMotion {
+            Color.clear
+        } else {
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+                let turn = (context.date.timeIntervalSinceReferenceDate / duration)
+                    .truncatingRemainder(dividingBy: 1)
+                GeometryReader { proxy in
+                    let band = proxy.size.width * bandWidth
+                    LinearGradient(
+                        colors: [.clear, Color.white.opacity(brightness), .clear],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                    .frame(width: band)
+                    .offset(x: -band + (proxy.size.width + band * 2) * turn)
+                }
+            }
+            .blendMode(.plusLighter)
+            .allowsHitTesting(false)
+        }
     }
 }
