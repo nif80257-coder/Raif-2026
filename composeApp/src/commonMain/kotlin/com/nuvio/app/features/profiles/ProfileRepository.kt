@@ -5,6 +5,7 @@ import com.nuvio.app.core.concurrent.runCatchingCancellable
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.auth.isAnonymous
+import com.nuvio.app.core.diagnostics.LaunchDiagnostics
 import com.nuvio.app.core.network.ServerConfigurationRepository
 import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.core.poster.CustomPosterUrlRepository
@@ -163,48 +164,64 @@ object ProfileRepository {
         }
     }
 
+    /**
+     * Switches to [profileIndex] and restarts every repository that belongs to a profile.
+     *
+     * Each step is its own recorded step, not a call that can end the process. This runs from the
+     * gate the moment the viewer enters a profile — the access code has just been accepted — and an
+     * exception in any one of the twenty-five repositories below took the whole app down at that
+     * exact moment, before anything could be shown or kept. None of them is required to open: a
+     * profile whose store cannot be read shows that screen with its defaults, and the failure is
+     * written to the launch trail instead of closing the app.
+     */
     fun selectProfile(profileIndex: Int) {
         activeProfileIndex = profileIndex
-        CustomPosterUrlRepository.onProfileChanged()
+        switchProfileStep("poster urls") { CustomPosterUrlRepository.onProfileChanged() }
         val selectedProfile = _state.value.profiles.find { it.profileIndex == profileIndex }
         _state.value = _state.value.copy(
             activeProfile = selectedProfile,
             hasEverSelectedProfile = selectedProfile != null || _state.value.hasEverSelectedProfile,
         )
-        persist()
-        WatchedRepository.onProfileChanged(profileIndex)
-        TrackingSettingsRepository.onProfileChanged()
-        ensureTrackingProvidersRegistered()
-        TrackingProviderRegistry.onProfileChanged()
-        LibraryRepository.onProfileChanged(profileIndex)
-        LibraryDisplaySettingsRepository.onProfileChanged()
-        WatchProgressRepository.onProfileChanged(profileIndex)
-        AddonRepository.onProfileChanged(profileIndex)
+        switchProfileStep("persist") { persist() }
+        switchProfileStep("watched") { WatchedRepository.onProfileChanged(profileIndex) }
+        switchProfileStep("tracking settings") { TrackingSettingsRepository.onProfileChanged() }
+        switchProfileStep("tracking providers") { ensureTrackingProvidersRegistered() }
+        switchProfileStep("tracking registry") { TrackingProviderRegistry.onProfileChanged() }
+        switchProfileStep("library") { LibraryRepository.onProfileChanged(profileIndex) }
+        switchProfileStep("library display") { LibraryDisplaySettingsRepository.onProfileChanged() }
+        switchProfileStep("watch progress") { WatchProgressRepository.onProfileChanged(profileIndex) }
+        switchProfileStep("addons") { AddonRepository.onProfileChanged(profileIndex) }
         if (com.nuvio.app.core.build.AppFeaturePolicy.pluginsEnabled) {
-            PluginRepository.onProfileChanged(profileIndex)
+            switchProfileStep("plugins") { PluginRepository.onProfileChanged(profileIndex) }
         }
-        ThemeSettingsRepository.onProfileChanged()
-        PosterCardStyleRepository.onProfileChanged()
-        CardDepthStyleRepository.onProfileChanged()
-        PlayerSettingsRepository.onProfileChanged()
-        StreamBadgeSettingsRepository.onProfileChanged()
-        P2pSettingsRepository.onProfileChanged()
-        HomeCatalogSettingsRepository.onProfileChanged()
-        HomeRepository.clear()
-        MetaScreenSettingsRepository.onProfileChanged()
-        com.nuvio.app.features.shuffle.EpisodeShuffleRepository.onProfileChanged()
-        ContinueWatchingPreferencesRepository.onProfileChanged()
-        com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentCache.onProfileChanged()
-        EpisodeReleaseNotificationsRepository.onProfileChanged()
-        TmdbSettingsRepository.onProfileChanged()
-        MdbListSettingsRepository.onProfileChanged()
-        SearchHistoryRepository.onProfileChanged()
-        SearchRepository.reset()
-        CollectionRepository.onProfileChanged()
-        CollectionMobileSettingsRepository.onProfileChanged()
-        DownloadsRepository.onProfileChanged()
-        ServerRepository.onProfileChanged()
-        ProfileSettingsSync.onProfileChanged()
+        switchProfileStep("theme") { ThemeSettingsRepository.onProfileChanged() }
+        switchProfileStep("poster cards") { PosterCardStyleRepository.onProfileChanged() }
+        switchProfileStep("card depth") { CardDepthStyleRepository.onProfileChanged() }
+        switchProfileStep("player settings") { PlayerSettingsRepository.onProfileChanged() }
+        switchProfileStep("stream badges") { StreamBadgeSettingsRepository.onProfileChanged() }
+        switchProfileStep("p2p settings") { P2pSettingsRepository.onProfileChanged() }
+        switchProfileStep("home catalogs") { HomeCatalogSettingsRepository.onProfileChanged() }
+        switchProfileStep("home") { HomeRepository.clear() }
+        switchProfileStep("meta screen") { MetaScreenSettingsRepository.onProfileChanged() }
+        switchProfileStep("episode shuffle") {
+            com.nuvio.app.features.shuffle.EpisodeShuffleRepository.onProfileChanged()
+        }
+        switchProfileStep("continue watching preferences") {
+            ContinueWatchingPreferencesRepository.onProfileChanged()
+        }
+        switchProfileStep("continue watching cache") {
+            com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentCache.onProfileChanged()
+        }
+        switchProfileStep("release notifications") { EpisodeReleaseNotificationsRepository.onProfileChanged() }
+        switchProfileStep("tmdb") { TmdbSettingsRepository.onProfileChanged() }
+        switchProfileStep("mdblist") { MdbListSettingsRepository.onProfileChanged() }
+        switchProfileStep("search history") { SearchHistoryRepository.onProfileChanged() }
+        switchProfileStep("search") { SearchRepository.reset() }
+        switchProfileStep("collections") { CollectionRepository.onProfileChanged() }
+        switchProfileStep("collection settings") { CollectionMobileSettingsRepository.onProfileChanged() }
+        switchProfileStep("downloads") { DownloadsRepository.onProfileChanged() }
+        switchProfileStep("servers") { ServerRepository.onProfileChanged() }
+        switchProfileStep("profile settings sync") { ProfileSettingsSync.onProfileChanged() }
     }
 
     suspend fun pushProfiles(profiles: List<ProfilePushPayload>) {
@@ -649,3 +666,19 @@ data class ProfileLockState(
     @kotlinx.serialization.SerialName("pin_enabled") val pinEnabled: Boolean = false,
     @kotlinx.serialization.SerialName("pin_locked_until") val pinLockedUntil: String? = null,
 )
+
+
+/**
+ * Runs one repository's part of a profile switch, recording a failure instead of ending the process.
+ *
+ * The switch runs from the gate the moment a profile is entered, so a throw here is not a screen
+ * that renders wrong — it is the app closing while the viewer waits for their library. Every step is
+ * an optional store: one that cannot be read leaves its screen at its defaults, and the launch trail
+ * names the step so the cause can be fixed rather than guessed at.
+ */
+private fun switchProfileStep(step: String, block: () -> Unit) {
+    val failure = runCatching(block).exceptionOrNull() ?: return
+    LaunchDiagnostics.recordCrashText(
+        "profile switch '$step' failed: ${failure::class.simpleName}: ${failure.message}",
+    )
+}

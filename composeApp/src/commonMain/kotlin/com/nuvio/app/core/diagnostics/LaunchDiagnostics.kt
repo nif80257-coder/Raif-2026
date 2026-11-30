@@ -77,6 +77,9 @@ internal object LaunchDiagnostics {
     /** Where this launch has got to so far, or null before [beginLaunch]. */
     fun currentStage(): String? = runCatching { DiagnosticsStorage.read(StageKey) }.getOrNull()
 
+    /** A failure recorded by this launch, or null when none has been. */
+    fun currentCrash(): String? = runCatching { DiagnosticsStorage.read(CrashKey) }.getOrNull()
+
     /** The last stage the previous launch reached, or null when none was recorded. */
     fun lastStage(): String? = runCatching { DiagnosticsStorage.read(PreviousStageKey) }.getOrNull()
 
@@ -88,7 +91,8 @@ internal object LaunchDiagnostics {
         val crash = lastCrash()
         val stage = lastStage()
         val now = currentStage()
-        if (crash.isNullOrBlank() && stage.isNullOrBlank()) return null
+        val nowCrash = currentCrash()
+        if (crash.isNullOrBlank() && stage.isNullOrBlank() && nowCrash.isNullOrBlank()) return null
         return buildString {
             if (!crash.isNullOrBlank()) {
                 append("آخر انهيار في التشغيل السابق:\n")
@@ -102,6 +106,12 @@ internal object LaunchDiagnostics {
             if (!now.isNullOrBlank() && now != BeginStage) {
                 append("\nهذا التشغيل وصل إلى: ")
                 append(now)
+            }
+            if (!nowCrash.isNullOrBlank()) {
+                // A step that failed in this launch is the one worth reading: the guards keep the
+                // app open around it, so the report is now reachable instead of dying with it.
+                append("\n\nخطوة فشلت في هذا التشغيل:\n")
+                append(nowCrash.take(2_000))
             }
         }.trim()
     }

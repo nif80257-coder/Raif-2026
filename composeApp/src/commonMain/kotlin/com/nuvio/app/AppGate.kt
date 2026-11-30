@@ -273,7 +273,12 @@ internal fun AppGate(
         }
         ProfileRepository.selectProfile(profile.profileIndex)
         if (sync) {
-            SyncManager.pullAllForProfile(profile.profileIndex)
+            // The pull is the first thing a profile does, and it must not be the thing that ends
+            // the launch: a failed sync is a library that catches up later, not a closing app.
+            recordLaunchStep(
+                "profile sync",
+                runCatching { SyncManager.pullAllForProfile(profile.profileIndex) }.exceptionOrNull(),
+            )
         }
     }
 
