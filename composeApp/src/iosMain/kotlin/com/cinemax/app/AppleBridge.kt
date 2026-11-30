@@ -11,6 +11,7 @@ import com.cinemax.app.core.parseSuggestedSources
 import com.cinemax.app.core.penalty
 import com.cinemax.app.core.streamBadges
 import com.cinemax.app.nuvio.NuvioProviderClient
+import com.cinemax.app.p2p.TorrentEngine
 import com.cinemax.app.nuvio.NuvioProviderEntry
 import com.cinemax.app.nuvio.NuvioProviderStore
 import com.cinemax.app.nuvio.TmdbIdResolver
@@ -818,7 +819,7 @@ class CinemaxAppleBridge {
      * service either: the hash is what a peer-to-peer source did find.
      */
     private fun torrentOnlyNote(count: Int): String =
-        "$count رابطًا بلا ملف مباشر (تورنت P2P يحتاج محرّك تورنت)"
+        "$count رابطًا تورنت P2P — يُحضَّر داخل التطبيق عند التشغيل"
 
     /** The order a viewer sees: playable links first, then quality, then the addon. */
     private fun orderStreams(streams: List<AppleStream>): List<AppleStream> =
@@ -832,6 +833,40 @@ class CinemaxAppleBridge {
     /** Stops a live fetch whose result the interface no longer shows. */
     fun cancelStreams(token: String) {
         streamJobs.remove(token)?.cancel()
+    }
+
+    /**
+     * A torrent a source answered with, served from this phone: the engine joins
+     * the swarm, keeps the pieces it needs, and answers with the local link the
+     * player opens. The answer arrives only once the file can be read, so a magnet
+     * with no peers yet says it failed instead of opening an empty player.
+     */
+    fun streamTorrent(
+        infoHash: String,
+        fileIdx: Int,
+        filename: String?,
+        onDone: (String) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        scope.launch {
+            try {
+                onDone(
+                    TorrentEngine.streamURL(
+                        infoHash = infoHash,
+                        fileIdx = fileIdx.takeIf { it >= 0 },
+                        filename = filename
+                    )
+                )
+            } catch (error: Throwable) {
+                if (error is CancellationException) throw error
+                onError(error.message ?: "تعذر تشغيل التورنت")
+            }
+        }
+    }
+
+    /** Stops the prepared torrent when the player closes; the engine stays warm. */
+    fun stopTorrent() {
+        scope.launch { TorrentEngine.stop() }
     }
 
     /**
@@ -1415,7 +1450,13 @@ class CinemaxAppleBridge {
     data class AppleCatalogPage(
         val items: List<AppleItem>,
         val hasMore: Boolean,
-        val genres: List<String> = emptyList()
+        val genres: List<String> = emptyList(),
+        /**
+         * The `skip` the next page must be asked at. It counts everything the
+         * addon returned, not only the rows kept here, so the part dropped by the
+         * page size is not asked for twice and never goes missing.
+         */
+        val nextSkip: Int = 0
     )
 
     @Serializable
@@ -1454,10 +1495,14 @@ class CinemaxAppleBridge {
                     onError("لا كتالوج بهذا الاسم في الإضافة")
                     return@launch
                 }
-                val extra = mutableMapOf<String, String>()
-                if (skip > 0 && catalog.supportsExtra("skip")) extra["skip"] = skip.toString()
-                if (!genre.isNullOrBlank() && catalog.supportsExtra("genre")) extra["genre"] = genre
-                val items = try {
+                // A catalogue that declares no `skip` cannot be walked at all: asking
+                // again would hand back the same first page forever.
+                val pages = catalog.supportsExtra("skip")
+                val extra = buildMap {
+                    if (skip > 0 && pages) put("skip", skip.toString())
+                    if (!genre.isNullOrBlank() && catalog.supportsExtra("genre")) put("genre", genre)
+                }
+                val fetched = try {
                     withTimeoutOrNull(15_000) {
                         repository.loadCatalog(addon.manifestUrl, catalog.type, catalog.id, extra)
                     } ?: emptyList()
@@ -1470,9 +1515,10 @@ class CinemaxAppleBridge {
                 onDone(
                     json.encodeToString(
                         AppleCatalogPage(
-                            items = items.take(60).map(::itemOf),
-                            hasMore = items.isNotEmpty(),
-                            genres = genres
+                            items = fetched.take(CATALOG_PAGE_ITEMS).map(::itemOf),
+                            hasMore = fetched.isNotEmpty() && pages,
+                            genres = genres,
+                            nextSkip = if (fetched.isEmpty()) skip else skip + fetched.size
                         )
                     )
                 )
@@ -1959,6 +2005,9 @@ class CinemaxAppleBridge {
          * while addons still had titles to give.
          */
         const val MAX_SEARCH_RESULTS = 400
+
+        /** How many rows one catalogue page keeps; a genre can answer with a thousand. */
+        const val CATALOG_PAGE_ITEMS = 60
 
         const val SOURCE_HEALTH_KEY = "cinemax.sourceHealth.v1"
     }

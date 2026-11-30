@@ -35,7 +35,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.cinemax.app
         PRODUCT_NAME: CINEMAX
-        CURRENT_PROJECT_VERSION: 313
+        CURRENT_PROJECT_VERSION: 315
         MARKETING_VERSION: "1.1.0"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
@@ -56,7 +56,10 @@ targets:
           - "$(inherited)"
         "FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]": "$(SRCROOT)/../composeApp/build/bin/iosArm64/$(KOTLIN_FRAMEWORK_FLAVOR)Framework"
         "FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]": "$(SRCROOT)/../composeApp/build/bin/iosSimulatorArm64/$(KOTLIN_FRAMEWORK_FLAVOR)Framework"
-        OTHER_LDFLAGS: "$(inherited) -ObjC -framework CinemaxKit"
+        # The framework is static, so what the torrent engine inside it links
+        # against is named here: without it the app fails on libtorrent's
+        # reachability notifier and libc++.
+        OTHER_LDFLAGS: "$(inherited) -ObjC -framework CinemaxKit -lc++ -framework Security -framework SystemConfiguration -framework CoreFoundation"
       configs:
         # Gradle writes the Debug framework to debugFramework and the Release
         # one to releaseFramework, so each configuration must search its own
@@ -102,7 +105,10 @@ targets:
         IPHONEOS_DEPLOYMENT_TARGET: "17.0"
         # The app module imports the Kotlin framework, so the test target has to
         # resolve that same module when it reads the app's Swift interface.
-        OTHER_LDFLAGS: "$(inherited) -ObjC -framework CinemaxKit"
+        # The framework is static, so what the torrent engine inside it links
+        # against is named here: without it the app fails on libtorrent's
+        # reachability notifier and libc++.
+        OTHER_LDFLAGS: "$(inherited) -ObjC -framework CinemaxKit -lc++ -framework Security -framework SystemConfiguration -framework CoreFoundation"
         FRAMEWORK_SEARCH_PATHS:
           - "$(inherited)"
         "FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]": "$(SRCROOT)/../composeApp/build/bin/iosArm64/$(KOTLIN_FRAMEWORK_FLAVOR)Framework"

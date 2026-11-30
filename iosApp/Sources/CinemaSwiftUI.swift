@@ -315,6 +315,12 @@ struct StreamChoice: Identifiable, Codable, Hashable {
 
     /// True when this row is a file this app can hand to a player: a page opens in
     /// the browser, and a torrent waits for an engine this app does not carry.
+    /// True when the row is a torrent: the engine inside the app prepares it and
+    /// the player is handed the local link it serves.
+    var isTorrent: Bool {
+        !(infoHash ?? "").isEmpty || url.hasPrefix("magnet:")
+    }
+
     var isPlayable: Bool {
         externalUrl == nil && !url.isEmpty && !url.hasPrefix("magnet:")
     }
@@ -435,6 +441,8 @@ struct CatalogPagePayload: Codable {
     let items: [CinemaItem]
     let hasMore: Bool
     let genres: [String]?
+    /// Where the next page starts, as the addon counts it.
+    let nextSkip: Int?
 }
 
 /// A subtitle one of the installed subtitle addons offers.
@@ -994,6 +1002,32 @@ final class CinemaAPI {
                 }
             )
         }
+    }
+
+    /// Prepares a torrent the source answered with and answers the local link the
+    /// player opens. It returns only once the engine has the file ready to read.
+    func torrentURL(infoHash: String, fileIdx: Int, filename: String?) async throws -> String {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String, Error>) in
+            let once = CinemaOnce()
+            bridge.streamTorrent(
+                infoHash: infoHash,
+                fileIdx: Int32(fileIdx),
+                filename: filename,
+                onDone: { link in
+                    guard once.claim() else { return }
+                    continuation.resume(returning: link)
+                },
+                onError: { message in
+                    guard once.claim() else { return }
+                    continuation.resume(throwing: CinemaError(message: message))
+                }
+            )
+        }
+    }
+
+    /// Stops the prepared torrent once the player closes.
+    func stopTorrent() {
+        bridge.stopTorrent()
     }
 
     /// A live source fetch: `onUpdate` fires each time an addon or provider answers,
@@ -3472,6 +3506,10 @@ struct PlayerScreen: View {
     @State private var subtitleError = false
     @State private var addonSubtitles: [SubtitleChoice] = []
     @State private var loadingSubtitles = false
+    /// Why the panel has nothing to pick yet, so the section is never just empty.
+    @State private var subtitleNotice: String?
+    /// True while the free subtitle addon is being installed from the panel.
+    @State private var installingSubtitleAddon = false
     /// True once the subtitle addons were asked for this file, so they are not
     /// asked again on every tick.
     @State private var subtitlesRequested = false
@@ -4381,6 +4419,8 @@ struct PlayerScreen: View {
                     canSwitchSource: pool.count > 1,
                     addonSubtitles: addonSubtitles,
                     loadingSubtitles: loadingSubtitles,
+                    subtitleNotice: subtitleNotice,
+                    installingSubtitleAddon: installingSubtitleAddon,
                     volume: volume,
                     brightness: brightness,
                     aspect: aspect,
@@ -4546,22 +4586,9 @@ struct PlayerScreen: View {
                     onAddonSubtitle: { choice in
                         applySubtitleLink(choice.url)
                     },
+                    onInstallSubtitleAddon: { addSubtitleAddon() },
                     onDownload: {
-                        Haptics.tap()
-                        // The subtitle in use travels with the film, so the file
-                        // on the device plays with its Arabic text offline.
-                        DownloadManager.shared.start(
-                            title: (item?.name ?? title) + " — " + currentURL.suffix(6),
-                            urlString: currentURL,
-                            headers: currentHeaders,
-                            subtitleUrl: externalSubtitle ?? addonSubtitles.first?.url
-                        )
-                        // The panel used to close either way: a refused link left
-                        // the viewer believing the film was downloading.
-                        shotNote = (DownloadManager.shared.refusal?.isEmpty == false
-                                    ? DownloadManager.shared.refusal
-                                    : "أُضيف إلى التنزيل")
-                        showOptions = false
+                        startDownload()
                     },
                     onCopyLink: {
                         Haptics.select()
@@ -5028,6 +5055,23 @@ struct PlayerScreen: View {
         }
     }
 
+    /// Starts the download of the link on screen. The subtitle in use travels with
+    /// the film, so the file on the device plays with its Arabic text offline, and
+    /// a refused link says so instead of closing the panel as if it were saved.
+    private func startDownload() {
+        Haptics.tap()
+        DownloadManager.shared.start(
+            title: (item?.name ?? title) + " — " + currentURL.suffix(6),
+            urlString: currentURL,
+            headers: currentHeaders,
+            subtitleUrl: externalSubtitle ?? addonSubtitles.first?.url
+        )
+        shotNote = DownloadManager.shared.refusal?.isEmpty == false
+            ? DownloadManager.shared.refusal
+            : "أُضيف إلى التنزيل"
+        showOptions = false
+    }
+
     private var currentSourceLabel: String? {
         guard pool.indices.contains(poolIndex) else { return sourceNote }
         let choice = pool[poolIndex]
@@ -5038,6 +5082,30 @@ struct PlayerScreen: View {
     /// Asks the installed subtitle addons for this exact video, and takes the
     /// first Arabic one by itself when the file carries none: an Arabic-first
     /// app should not open a film silent while a subtitle is a tap away.
+    /// The free subtitle addon, the same one the app's own source list offers:
+    /// installed from the player so a phone with no subtitle addon still has
+    /// options instead of an empty «الترجمة» section.
+    private static let freeSubtitleAddonURL = "https://opensubtitles-v3.strem.io/manifest.json"
+
+    /// Installs the free subtitle addon from inside the player and asks it again
+    /// for this file, with every failure said out loud in the same section.
+    private func addSubtitleAddon() {
+        guard !installingSubtitleAddon else { return }
+        installingSubtitleAddon = true
+        subtitleNotice = nil
+        Task {
+            do {
+                let name = try await CinemaAPI.shared.installAddon(Self.freeSubtitleAddonURL)
+                subtitleNotice = "أُضيفت \(name)، وتُجلب ترجماتها الآن."
+                loadingSubtitles = false
+                loadAddonSubtitles()
+            } catch {
+                subtitleNotice = "تعذر إضافة إضافة الترجمة: " + error.localizedDescription
+            }
+            installingSubtitleAddon = false
+        }
+    }
+
     private func loadAddonSubtitles() {
         // A file on the device has no addon behind it: asking the subtitle
         // servers about a file path only costs a round trip and answers nothing.
@@ -5049,6 +5117,13 @@ struct PlayerScreen: View {
             let found = await CinemaAPI.shared.subtitles(itemId: id, type: kind)
             addonSubtitles = found
             loadingSubtitles = false
+            // An empty answer is not the same as no addon: the panel says which
+            // one happened, so the viewer knows what to do next.
+            if found.isEmpty {
+                subtitleNotice = "لا توجد ترجمة لهذا الملف من إضافاتك بعد."
+            } else {
+                subtitleNotice = nil
+            }
             autoPickArabicSubtitle(found)
         }
     }
@@ -6150,6 +6225,10 @@ struct PlayerOptionsPanel: View {
     let canSwitchSource: Bool
     let addonSubtitles: [SubtitleChoice]
     let loadingSubtitles: Bool
+    /// Why nothing can be picked yet, when the addons answered nothing at all.
+    let subtitleNotice: String?
+    /// True while the free subtitle addon is being installed from this panel.
+    let installingSubtitleAddon: Bool
     let volume: Double
     let brightness: Double
     let aspect: String
@@ -6184,6 +6263,8 @@ struct PlayerOptionsPanel: View {
     let canSwitchToSystem: Bool
     let onSystemPlayer: () -> Void
     let onAddonSubtitle: (SubtitleChoice) -> Void
+    /// Installs the free subtitle addon and asks it for this file again.
+    let onInstallSubtitleAddon: () -> Void
     let onDownload: () -> Void
     let onCopyLink: () -> Void
     let onMarkWatched: () -> Void
@@ -6250,6 +6331,48 @@ struct PlayerOptionsPanel: View {
                         }
                     }
 
+                    // The file carries no track of its own: switching subtitles off
+                    // must still be a choice here, or the only way back is to stop
+                    // the film.
+                    if subtitleTracks.isEmpty, !addonSubtitles.isEmpty {
+                        Button { onSubtitle(nil) } label: {
+                            optionRow("بدون", selected: subtitlesOff)
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    // Nothing to pick yet: say why and offer the free subtitle
+                    // addon right here, so «الترجمة» is never a dead end.
+                    if !loadingSubtitles, addonSubtitles.isEmpty, subtitleTracks.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(subtitleNotice ?? "لا توجد ترجمة لهذا الملف بعد.")
+                                .font(.system(size: 11))
+                                .foregroundStyle(CinemaTheme.muted)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Button {
+                                onInstallSubtitleAddon()
+                            } label: {
+                                HStack(spacing: 6) {
+                                    if installingSubtitleAddon {
+                                        ProgressView().tint(CinemaTheme.accent)
+                                    }
+                                    Text(
+                                        installingSubtitleAddon
+                                            ? "جارٍ إضافة الإضافة…"
+                                            : "أضف إضافة ترجمة مجانية"
+                                    )
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(CinemaTheme.accent)
+                                }
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .background(CinemaTheme.accent.opacity(0.12), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(installingSubtitleAddon)
+                        }
+                    }
+
                     if loadingSubtitles {
                         HStack(spacing: 8) {
                             ProgressView().tint(CinemaTheme.accent)
@@ -6259,7 +6382,7 @@ struct PlayerOptionsPanel: View {
                         }
                     } else if !addonSubtitles.isEmpty {
                         label("ترجمات من إضافاتك (\(addonSubtitles.count))")
-                        ForEach(addonSubtitles.prefix(12)) { choice in
+                        ForEach(addonSubtitles.prefix(24)) { choice in
                             Button { onAddonSubtitle(choice) } label: {
                                 optionRow(
                                     "\(choice.label) · \(choice.addon)",
@@ -8849,6 +8972,36 @@ struct DetailView: View {
     private func sourceRow(_ stream: StreamChoice) -> some View {
         Button {
             Haptics.tap()
+            // A torrent row is prepared by the engine inside the app now: the
+            // player is handed the local link the engine serves, and a source the
+            // engine cannot prepare says why instead of doing nothing at all.
+            if stream.isTorrent, !stream.isPlayable, stream.externalUrl == nil {
+                guard let hash = stream.infoHash, !hash.isEmpty else {
+                    copied = "هذا المصدر لا يحمل رابطًا مباشرًا ولا بصمة تورنت."
+                    return
+                }
+                copied = "جارٍ تحضير التورنت…"
+                let fileIdx = stream.fileIdx ?? -1
+                let name = stream.title
+                Task { @MainActor in
+                    do {
+                        let link = try await CinemaAPI.shared.torrentURL(
+                            infoHash: hash,
+                            fileIdx: fileIdx,
+                            filename: name
+                        )
+                        var local = stream
+                        local.url = link
+                        local.headers = nil
+                        local.note = "P2P من الجهاز"
+                        copied = nil
+                        play(local)
+                    } catch {
+                        copied = "تعذر تشغيل التورنت: " + error.localizedDescription
+                    }
+                }
+                return
+            }
             // A torrent row has no file this app opens: the magnet is handed to
             // a torrent client the viewer already installed, and a phone without
             // one is told exactly that, instead of the tap doing nothing at all.
@@ -18877,6 +19030,12 @@ struct ShelfGridScreen: View {
     @State private var genre: String?
     @State private var loadingMore = false
     @State private var exhausted = false
+    /// The skip the next page is asked at, counted the way the addon counts it.
+    @State private var nextSkip = 0
+    /// Why the last page failed, shown with a retry instead of ending the list.
+    @State private var pageError: String?
+    /// Whether the page that failed was a fresh start, so the retry repeats it.
+    @State private var pageErrorFromStart = false
     @State private var listItem: CinemaItem?
 
     private var addonId: String {
@@ -18966,6 +19125,29 @@ struct ShelfGridScreen: View {
                     }
                     .padding(.horizontal, 20)
 
+                    if let message = pageError, !loadingMore {
+                        VStack(spacing: 10) {
+                            Text(message)
+                                .font(.system(size: 12))
+                                .foregroundStyle(CinemaTheme.muted)
+                                .multilineTextAlignment(.center)
+                            Button {
+                                Haptics.select()
+                                Task { await loadPage(reset: pageErrorFromStart) }
+                            } label: {
+                                Text("أعد المحاولة")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.black)
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 8)
+                                    .background(CinemaTheme.accent, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 20)
+                    }
+
                     if !exhausted {
                         Button {
                             Haptics.select()
@@ -19033,26 +19215,40 @@ struct ShelfGridScreen: View {
     private func loadPage(reset: Bool) async {
         if !reset && (loadingMore || exhausted) { return }
         loadingMore = true
+        if reset { pageError = nil }
         do {
             let page = try await CinemaAPI.shared.catalogPage(
                 addonId: addonId,
                 catalogId: catalogId,
                 type: type,
-                skip: reset ? 0 : items.count,
+                skip: reset ? 0 : nextSkip,
                 genre: genre
             )
-            genres = page.genres ?? []
+            pageError = nil
+            // The genres are declared by the addon, not by the page, so they are read
+            // once: a later page must not empty the chips under the viewer's finger.
+            if reset { genres = page.genres ?? [] }
             if reset {
-                items = page.items.isEmpty ? shelf.items : page.items
-                exhausted = page.items.isEmpty
+                // A genre the viewer picked must show only what that genre has; the
+                // unfiltered shelf is the fallback for the plain first page only.
+                items = page.items.isEmpty && genre == nil ? shelf.items : page.items
+                exhausted = !page.hasMore
             } else {
                 let known = Set(items.map(\.id))
                 let added = page.items.filter { !known.contains($0.id) }
                 items.append(contentsOf: added)
+                // An addon that ignores `skip` repeats the page it just gave; asking
+                // again would walk the same rows forever.
                 exhausted = !page.hasMore || added.isEmpty
             }
+            // The addon counts its offset by everything it returned, so this stays
+            // right even when the page held rows already on screen.
+            nextSkip = page.nextSkip ?? (reset ? page.items.count : nextSkip + page.items.count)
         } catch {
-            exhausted = true
+            // A page that failed is not the end of the catalogue: say what happened
+            // and let the viewer ask again, the same way they asked the first time.
+            pageError = error.localizedDescription
+            pageErrorFromStart = reset
         }
         loadingMore = false
     }
