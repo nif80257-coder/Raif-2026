@@ -69,6 +69,9 @@ internal class FetchBridge : HostModule {
             body = if (bodyKind == "text") body else "",
             followRedirects = followRedirects,
             bodyBytes = decodeBinaryBody(bodyKind, body),
+            // Provider code fetches hosts this app never chose, which is exactly what the pinned
+            // transport is for.
+            proxied = true,
         )
 
         val responseHeaders = response.headers.mapKeys { (key, _) -> key.lowercase() }

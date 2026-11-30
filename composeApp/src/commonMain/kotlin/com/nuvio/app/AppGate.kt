@@ -26,6 +26,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.auth.DeviceSessionRegistration
+import com.nuvio.app.core.diagnostics.LaunchDiagnostics
+import com.nuvio.app.core.diagnostics.LaunchDiagnosticsBanner
 import com.nuvio.app.core.network.NetworkCondition
 import com.nuvio.app.core.network.NetworkStatusRepository
 import com.nuvio.app.core.sync.SyncManager
@@ -166,6 +168,9 @@ internal fun AppGate(
     }
 
     LaunchedEffect(gateScreen, onAppReady) {
+        // The gate is the first surface the app renders, so what it records is where a launch got to
+        // before anything else could have gone wrong.
+        LaunchDiagnostics.recordStage("gate:$gateScreen")
         if (gateScreen != AppGateScreen.Main.name) {
             reportAppReady(false)
         }
@@ -305,6 +310,7 @@ internal fun AppGate(
             gateScreen = AppGateScreen.Auth.name
             return@LaunchedEffect
         }
+
         val cachedProfiles = profileState.profiles
         val hasCachedProfileAccess =
             cachedProfiles.isNotEmpty() &&
@@ -587,5 +593,7 @@ internal fun AppGate(
                 }
             }
         }
+
+        LaunchDiagnosticsBanner()
     }
 }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.nuvio.app.core.ui.LocalReduceMotion
 import com.nuvio.app.core.ui.LocalScreenActive
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -142,7 +143,9 @@ internal fun rememberMemberBadgeGradientBrush(
     style: MemberBadgeStyle,
     size: IntSize,
 ): Brush {
-    val gradientProgress = if (LocalScreenActive.current) {
+    // The sweep is decoration: with Reduce Motion on, the badge keeps its gradient standing still
+    // at the start of the sweep instead of travelling across the letters forever.
+    val gradientProgress = if (LocalScreenActive.current && !LocalReduceMotion.current) {
         val gradientTransition = rememberInfiniteTransition(label = "memberBadgeGradient")
         val progress by gradientTransition.animateFloat(
             initialValue = 0f,

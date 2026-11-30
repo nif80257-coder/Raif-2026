@@ -47,6 +47,7 @@ internal class AddonUnsafeDestinationException : IllegalStateException("Add-on d
  */
 internal suspend fun verifyAddonDestinationIsPublic(
     url: String,
+    lookups: Int = AddonAddressLookupsPerRequest,
     resolve: (suspend (String) -> List<String>)? = null,
 ) {
     val candidate = url.trim()
@@ -55,9 +56,10 @@ internal suspend fun verifyAddonDestinationIsPublic(
         ?.takeIf { it.isNotBlank() }
         ?: throw AddonUnsafeDestinationException()
     if (isLiteralAddressHost(host)) return
+    if (lookups <= 0) return
 
     val resolver = resolve ?: ::resolveHostAddresses
-    repeat(ADDON_ADDRESS_LOOKUPS_PER_REQUEST) {
+    repeat(lookups) {
         val addresses = resolver(host)
         if (addresses.isEmpty() || addresses.any { !isPublicNumericAddress(it) }) {
             throw AddonUnsafeDestinationException()
@@ -66,7 +68,7 @@ internal suspend fun verifyAddonDestinationIsPublic(
 }
 
 /** Every request and every redirect hop asks twice, so one answer cannot be swapped after the check. */
-private const val ADDON_ADDRESS_LOOKUPS_PER_REQUEST = 2
+internal const val AddonAddressLookupsPerRequest = 2
 
 /** True only for a literal public address, as a resolver reports it (`93.184.216.34`, `2606:…`). */
 internal fun isPublicNumericAddress(value: String): Boolean {

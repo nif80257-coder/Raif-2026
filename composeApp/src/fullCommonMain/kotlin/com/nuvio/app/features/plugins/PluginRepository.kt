@@ -4,7 +4,7 @@ import co.touchlab.kermit.Logger
 import com.nuvio.app.core.concurrent.runCatchingCancellable
 import com.nuvio.app.core.i18n.localizedUiText
 import com.nuvio.app.core.network.SupabaseProvider
-import com.nuvio.app.features.addons.httpGetText
+import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.tmdb.TmdbService
 import com.nuvio.app.features.plugins.runtime.PluginRuntime
@@ -432,13 +432,38 @@ actual object PluginRepository {
         ) ?: trimmed
     }
 
+    /**
+     * Fetches a repository manifest or one scraper's code.
+     *
+     * The host is a repository the user pasted, not one this app publishes, so it is reached through
+     * the pinned transport: the address is checked at the moment the connection opens rather than
+     * only before it. A manifest is JSON and a scraper is JavaScript, both far under the transport's
+     * own ceiling, so the default bound is the one that applies.
+     */
+    private suspend fun fetchProviderText(url: String): String {
+        val response = httpRequestRaw(
+            method = "GET",
+            url = url,
+            headers = emptyMap(),
+            body = "",
+            proxied = true,
+        )
+        if (response.status !in 200..299) {
+            throw IllegalStateException("Provider request failed with HTTP ${response.status}")
+        }
+        if (response.body.isBlank()) {
+            throw IllegalStateException("Provider response was empty")
+        }
+        return response.body
+    }
+
     private suspend fun fetchRepositoryData(
         manifestUrl: String,
         previousScrapers: Map<String, PluginScraper>,
     ): Pair<PluginRepositoryItem, List<PluginScraper>> {
         val storageProfileId = currentProfileId
         return withContext(Dispatchers.Default) {
-            val payload = httpGetText(manifestUrl)
+            val payload = fetchProviderText(manifestUrl)
             val manifest = PluginManifestParser.parse(payload)
             val baseUrl = manifestUrl.substringBefore("?").removeSuffix("/manifest.json")
 
@@ -452,7 +477,7 @@ actual object PluginRepository {
                         "$baseUrl/${info.filename.trimStart('/')}"
                     }
                     runCatchingCancellable {
-                        val code = httpGetText(codeUrl)
+                        val code = fetchProviderText(codeUrl)
                         val scraperId = "${manifestUrl.lowercase()}:${info.id}"
                         val cached = PluginStorage.saveScraperCode(
                             profileId = storageProfileId,

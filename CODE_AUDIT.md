@@ -481,3 +481,20 @@ If any item does not reproduce when opened at the cited lines, it should be demo
 **ما بقي غير مثبت بعد §19:** الشاشات والسلوك على جهاز (المصادر، التحميل، المشغّل)، والقياسات (زمن أول صف، أول إطار)، وفحص DNS مقابل إعادة الحل عند الاتصال، والتحميل في الخلفية.
 
 **النتيجة النهائية لهذه الجولة:** التشغيل على `f12c18f` (job 140824789811، ١٧ د ٤٢ ث) **نجح**: `:composeApp:iosSimulatorArm64Test` كاملًا بلا إخفاق واحد — أول مرة تمرّ فيها اختبارات هذا المشروع في CI. وبعده بُني `iosApp` لـRelease على المحاكي (`NUVIO_IOS_DISTRIBUTION=full`) ونجح، وبُني إصدار الجهاز ووُقّع وأُنتج رابط تثبيت. هذه أدلة بناء واختبار، لا دليل على سلوك على شاشة.
+
+
+### 20. جولة الإغلاق: ما أُغلق بالضبط في هذه الجولة
+
+هذه الجولة لم تُضِف ميزة: أغلقت ما كان مفتوحًا في §3 و§4 و§6 و§17، وأعادت تشغيل ما كان معطّلًا.
+
+| الرقم | الموقع | الوصف | الإصلاح | الدليل |
+|---|---|---|---|---|
+| 1 | `features/addons/AddonPinnedTunnel.ios.kt`, `AddonTunnelRules.kt`, `AddonPlatform.ios.kt` | النفق كان لا يحمل طلب `http` غير مشفّر، فمضيف إضافة على `http` — وهو الوجهة الوحيدة التي لا يفحصها شيء آخر — كان يمرّ بلا أي تحقق من العنوان. وكان مطفأً بالكامل (`PinnedTunnelEnabled = false`) بعد تشخيص إقلاع لم يثبت فيه شيء | صار يعلن `HTTPEnable`/`HTTPProxy`/`HTTPPort` أيضًا؛ والجلسة ترسل الطلب بصيغته المطلقة، فيُقرأ الوجهة من السطر نفسه بقاعدة `parseAddonTunnelAuthority` الواحدة ويُعاد كتابة سطر الطلب وحده إلى الصيغة الأصلية، ويُمرَّر بقية الرأس والجسم. `https://` بصيغته المطلقة يُرفض عمدًا. الرفض على طلب عادي يحمل رأسًا (`X-Raif-Tunnel-Refused`) لأن حالته وحدها لا تميّز رفض النفق من ردّ السيرفر. وأُعيد تشغيل النفق | `compileKotlinIosSimulatorArm64` + `compileTestKotlinIosSimulatorArm64` بلا خطأ؛ 7 اختبارات جديدة في `AddonTunnelRulesTest.kt` |
+| 2 | `fullCommonMain/…/plugins/PluginRepository.kt` | مانيفست المستودع وكود كل مزوّد كانا يُجلبان عبر `httpGetText` (العميل العام)، أي خارج النفق | `fetchProviderText` صار يستدعي `httpRequestRaw(proxied = true)`، فمرّت قائمة المزوّدين بالنفق | `PluginRepository.kt:460-490` |
+| 3 | `iosMain/…/MainViewController.kt` | مسار البوابة (`AppGateViewController`) كان يبني أول شاشة بلا معالج انهيار: استثناء هناك كان يُسقط العملية بلا سطر واحد. وكان يُنشئ `ComposeUIViewController` بتعبير واحد لا يسمح بتثبيت المعالج قبله | صار جسمًا يثبّت المعالج ويسجّل `"gate-controller"` ثم يُنشئ المتحكم، ويعيد ترتيب `nuvioComposeViewController` نفسه | `MainViewController.kt:83-137` |
+| 4 | `core/diagnostics/LaunchDiagnostics.kt` | كان يكتب المرحلة والانهيار في المفتاحين نفسهما اللذين يقرأهما التقرير: التشغيل الذي يأتي ليقول أين مات السابق كان يطمس أثر السابق قبل أن يقرأه، فيسمّي التقرير خطوة التشغيل الحالي | `beginLaunch()` ينقل زوج التشغيل السابق إلى مفاتيح `previous_*` مرة واحدة لكل عملية، وهذا التشغيل يكتب في مفاتيحه؛ والتقرير يعرض الاثنين | `LaunchDiagnostics.kt`، `CrashHandler.ios.kt` |
+| 5 | `features/streams/StreamDisplayPreferences.kt`, `StreamReleaseFailureMemory.kt` | خرائط `mutableMapOf` تُكتب من الشاشة وتُقرأ من حمولة القائمة في coroutine على `Dispatchers.Default`: على Kotlin/Native لا حماية لخريطة عادية بين خيطين (§3.2) | كل قراءة وكتابة صارت داخل `synchronized` واحد، وقراءة التخزين وكتابته خارج القفل | `compileKotlinIosSimulatorArm64` بلا خطأ |
+| 6 | `features/player/PlayerStageOverlay.kt` | أيقونتان مهجورتان (`FormatListBulleted`, `VolumeUp`) في واجهة عربية: النسخة غير المرآتية تنقلب في RTL | `Icons.AutoMirrored.Rounded.*` | تحذير المترجم اختفى من سجل الترجمة |
+| 7 | `skills/swiftdata/SKILL 2.md` | نسخة مكرّرة بالاسم نفسه في المجلد نفسه، تُربك أي بحث عن المهارة | حُذفت؛ الأصل `SKILL.md` باقٍ | دليل الملفات |
+
+**ما لم يُغلق، ولا يُغلق بلا جهاز:** نداءات المقبس نفسها (`serve`/`pump`) لم تُشغَّل في أي بيئة، وطاقة النفق خيط لكل نفق لا حلقة `select` واحدة، ومهلة `connect` تعتمد على سلوك Darwin الموثّق، واختبارات `commonTest` لم تُنفَّذ محليًا (المحاكي معطّل على جهاز البناء) — تُنفَّذ في CI. الترجمة والربط وبناء `iosApp` هي الأدلة المتاحة، ولا تُقدَّم بديلًا عن التشغيل.

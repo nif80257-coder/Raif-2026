@@ -77,8 +77,6 @@ internal suspend fun retryAddonFetch(
 /** How many redirects one validated fetch follows before it refuses the chain. */
 private const val MAX_VALIDATED_ADDON_REDIRECTS = 5
 
-/** The largest payload a source may answer with, so one broken answer cannot exhaust memory. */
-private const val ADDON_RESPONSE_MAX_BYTES = 8 * 1024 * 1024
 private val addonRedirectStatuses = setOf(301, 302, 303, 307, 308)
 private val redirectSchemePattern = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
 
@@ -124,14 +122,21 @@ private suspend fun fetchAddonResponseTextWithValidatedRedirects(
 ): String {
     var requestUrl = initialUrl
     for (redirectCount in 0..MAX_VALIDATED_ADDON_REDIRECTS) {
-        verifyAddonDestinationIsPublic(requestUrl)
+        // The transport pins the address on the connection itself, so its own check is the one that
+        // counts; the URL layer still refuses a malformed or literally private destination, and
+        // falls back to the address lookups only when no transport pins anything.
+        verifyAddonDestinationIsPublic(
+            url = requestUrl,
+            lookups = addonDestinationAddressLookups(),
+        )
         val response = httpRequestRaw(
             method = "GET",
             url = requestUrl,
             headers = if (forceRefresh) mapOf("Cache-Control" to "no-cache") else emptyMap(),
             body = "",
             followRedirects = false,
-            maxResponseBodyBytes = ADDON_RESPONSE_MAX_BYTES,
+            maxResponseBodyBytes = AddonResponseMaxBytes,
+            proxied = true,
         )
         if (response.status in addonRedirectStatuses) {
             if (redirectCount >= MAX_VALIDATED_ADDON_REDIRECTS) throw AddonRedirectRejectedException()

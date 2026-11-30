@@ -24,33 +24,74 @@ internal expect object AddonStorage {
     fun saveStartupCache(profileId: Int, name: String, payload: String)
 }
 
+/**
+ * How many name lookups the add-on URL layer runs before a request.
+ *
+ * A transport that pins the address on the connection itself needs none: the check that matters is
+ * taken inside the tunnel, at the moment the socket opens, and repeating it here only adds lookups
+ * to a path that already has one. A transport that cannot pin answers
+ * [AddonAddressLookupsPerRequest] instead, which is the older, weaker check.
+ */
+internal expect fun addonDestinationAddressLookups(): Int
+
+/** True when the pinned transport carries add-on requests; false while it is being diagnosed. */
+internal expect val addonPinnedTransportEnabled: Boolean
+
+/**
+ * Ceiling for a manifest, catalog or source list.
+ *
+ * A Stremio answer is JSON in the hundreds of kilobytes; anything past this comes from a wrong or
+ * hostile host, and reading it whole is what turns one bad add-on into a memory spike on a phone.
+ * One ceiling for every add-on read, so the transport and the redirect walk cannot drift apart.
+ */
+internal const val AddonResponseMaxBytes = 8 * 1024 * 1024
+
+/** What a response buffer starts at and grows by, so a small answer costs a small buffer. */
+private const val AddonResponseReadChunkBytes = 64 * 1024
+
 internal data class LimitedAddonResponseBody(
     val bytes: ByteArray,
     val truncated: Boolean,
 )
 
-/** Reads at most [maxBytes] plus one probe byte, never buffering an unbounded response. */
+/**
+ * Reads at most [maxBytes] plus one probe byte, never buffering an unbounded response.
+ *
+ * The buffer grows with the bytes that actually arrive instead of being reserved at the ceiling:
+ * twelve sources answered at once used to reserve twelve times eight megabytes before the first byte
+ * of any of them had been read, which is a memory warning waiting to happen on a phone.
+ */
 internal suspend fun readLimitedAddonResponseBody(
     channel: ByteReadChannel,
-    maxBytes: Int,
+    maxBytes: Int = AddonResponseMaxBytes,
 ): LimitedAddonResponseBody {
     val limit = maxBytes.coerceAtLeast(0)
-    val bytes = ByteArray(limit)
+    if (limit == 0) return LimitedAddonResponseBody(ByteArray(0), truncated = hasMoreBytes(channel))
+
+    var buffer = ByteArray(minOf(limit, AddonResponseReadChunkBytes))
     var total = 0
-    while (total < limit) {
-        val count = channel.readAvailable(bytes, total, limit - total)
-        if (count == -1) return LimitedAddonResponseBody(bytes.copyOf(total), truncated = false)
+    while (true) {
+        if (total == buffer.size) {
+            if (total >= limit) break
+            buffer = buffer.copyOf(minOf(limit, buffer.size * 2))
+        }
+        val count = channel.readAvailable(buffer, total, buffer.size - total)
+        if (count == -1) return LimitedAddonResponseBody(buffer.copyOf(total), truncated = false)
         if (count == 0) continue
         total += count
     }
 
-    val probe = ByteArray(1)
-    var probeCount: Int
-    do {
-        probeCount = channel.readAvailable(probe, 0, probe.size)
-    } while (probeCount == 0)
+    return LimitedAddonResponseBody(buffer.copyOf(total), truncated = hasMoreBytes(channel))
+}
 
-    return LimitedAddonResponseBody(bytes.copyOf(total), truncated = probeCount > 0)
+/** True when the channel still holds a byte past the ceiling the caller allowed. */
+private suspend fun hasMoreBytes(channel: ByteReadChannel): Boolean {
+    val probe = ByteArray(1)
+    var count: Int
+    do {
+        count = channel.readAvailable(probe, 0, probe.size)
+    } while (count == 0)
+    return count > 0
 }
 
 data class RawHttpResponse(
@@ -91,4 +132,12 @@ expect suspend fun httpRequestRaw(
     maxResponseBodyBytes: Int = DefaultRawHttpResponseMaxBytes,
     /** When present, sends these bytes verbatim instead of UTF-8 encoding [body]. */
     bodyBytes: ByteArray? = null,
+    /**
+     * True for a request to a host this app does not own: an add-on, a provider plugin, or a
+     * subtitle file one of them pointed at. Those are the destinations a name can be rebound under,
+     * so they are carried by the pinned tunnel. The app's own services (TMDB, Trakt, Simkl, debrid,
+     * updates) and a media server on the local network leave this false and keep the plain
+     * transport, because their addresses are either known or deliberately private.
+     */
+    proxied: Boolean = false,
 ): RawHttpResponse

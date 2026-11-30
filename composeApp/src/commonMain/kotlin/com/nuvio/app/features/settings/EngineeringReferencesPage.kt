@@ -24,6 +24,8 @@ import nuvio.composeapp.generated.resources.engineering_references_addon_protoco
 import nuvio.composeapp.generated.resources.engineering_references_addon_protocol_title
 import nuvio.composeapp.generated.resources.engineering_references_doc_note
 import nuvio.composeapp.generated.resources.engineering_references_intro
+import nuvio.composeapp.generated.resources.engineering_references_network_body
+import nuvio.composeapp.generated.resources.engineering_references_network_title
 import nuvio.composeapp.generated.resources.engineering_references_player_body
 import nuvio.composeapp.generated.resources.engineering_references_player_title
 import nuvio.composeapp.generated.resources.engineering_references_protocol_body
@@ -43,7 +45,8 @@ private data class EngineeringReference(
 )
 
 /**
- * The five documents this project wrote while reviewing its own sources, player and references.
+ * The six documents this project wrote while reviewing its own sources, transport, player and
+ * references.
  *
  * The full text of each lives in `docs/` — except the add-on protocol rules, which live as the
  * project's own skill so the next change is held to them — and the app states the conclusions and
@@ -64,6 +67,11 @@ private val EngineeringReferences = listOf(
         document = ".claude/skills/raif-addon-protocol/SKILL.md",
         titleRes = Res.string.engineering_references_addon_protocol_title,
         bodyRes = Res.string.engineering_references_addon_protocol_body,
+    ),
+    EngineeringReference(
+        document = "docs/Raif-Network-Layer-Audit.md",
+        titleRes = Res.string.engineering_references_network_title,
+        bodyRes = Res.string.engineering_references_network_body,
     ),
     EngineeringReference(
         document = "docs/Raif-Player-Notes.md",

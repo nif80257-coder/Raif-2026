@@ -51,6 +51,7 @@ internal fun LazyListScope.aboutSettingsContent(
     item {
         val uriHandler = LocalUriHandler.current
         var showEngineeringReferences by remember { mutableStateOf(false) }
+        var showDiagnostics by remember { mutableStateOf(false) }
         SettingsSection(
             title = stringResource(Res.string.compose_settings_root_about_section),
             isTablet = isTablet,
@@ -91,6 +92,17 @@ internal fun LazyListScope.aboutSettingsContent(
                 )
                 if (showEngineeringReferences) {
                     EngineeringReferencesDialog(onDismiss = { showEngineeringReferences = false })
+                }
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsNavigationRow(
+                    title = "مركز التشخيص",
+                    description = "آخر تشغيل، ونقل الإضافات، وتصميم المشغّل",
+                    icon = Icons.Default.BugReport,
+                    isTablet = isTablet,
+                    onClick = { showDiagnostics = true },
+                )
+                if (showDiagnostics) {
+                    DiagnosticsCenterDialog(onDismiss = { showDiagnostics = false })
                 }
                 if (onCheckForUpdatesClick != null) {
                     SettingsGroupDivider(isTablet = isTablet)

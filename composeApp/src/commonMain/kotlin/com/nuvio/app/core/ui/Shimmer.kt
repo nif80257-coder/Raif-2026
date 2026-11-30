@@ -45,9 +45,12 @@ private val LocalSkeletonAnimation = staticCompositionLocalOf<SkeletonAnimation?
 
 @Composable
 internal fun SkeletonAnimationProvider(content: @Composable () -> Unit) {
+    val reduceMotion = LocalReduceMotion.current
     val animation = remember { SkeletonAnimation() }
     val isActive by remember { derivedStateOf { animation.consumers > 0 } }
-    if (isActive) {
+    // With Reduce Motion on the band holds at the gradient's base colour instead of crossing the
+    // screen four times a minute: the bones still read as "content is coming", the loop is gone.
+    if (isActive && !reduceMotion) {
         LaunchedEffect(animation) {
             animation.progress.snapTo(0f)
             animation.progress.animateTo(
@@ -118,7 +121,9 @@ internal fun Modifier.skeleton(
 
 @Composable
 internal fun Modifier.shimmer(active: Boolean = true): Modifier {
-    if (!active) return this
+    // The travelling highlight is texture, not information, so Reduce Motion drops the whole
+    // overlay and leaves the content drawn plainly.
+    if (!active || LocalReduceMotion.current) return this
     val progress = rememberSkeletonProgress()
 
     return graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }

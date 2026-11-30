@@ -108,8 +108,13 @@ internal fun AppEnvironment(content: @Composable () -> Unit) {
     LaunchedEffect(Unit) {
         // The daily add-on update check opens dozens of requests. Starting it two seconds in
         // keeps it from competing with the first frame and the home shelves on a cold launch.
+        com.nuvio.app.core.diagnostics.LaunchDiagnostics.recordStage("app-content")
         delay(STARTUP_UPDATE_CHECK_DELAY_MS)
-        RaifUpdatesRepository.runAutomaticDailyCheck()
+        // A background housekeeping pass must never be able to take the app down with it: a host
+        // that answers nothing, a manifest that cannot be read or a failed write is that check's
+        // problem, not the launch's.
+        runCatching { RaifUpdatesRepository.runAutomaticDailyCheck() }
+        com.nuvio.app.core.diagnostics.LaunchDiagnostics.recordStage("app-ready")
     }
 
     NuvioTheme(appTheme = selectedTheme, amoled = amoledEnabled, customThemeColors = customThemeColors) {

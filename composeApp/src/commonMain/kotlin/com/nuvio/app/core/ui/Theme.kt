@@ -31,6 +31,16 @@ import org.jetbrains.compose.resources.Font
 val LocalAppTheme = staticCompositionLocalOf { AppTheme.RAIF }
 val LocalThemePalette = staticCompositionLocalOf { ThemeColors.Raif }
 
+/**
+ * The range the system's text size is allowed to reach inside the app. The type used to be pinned
+ * to a factor of 1, which ignored Dynamic Type completely: a viewer who raised the size in
+ * Settings → Display & Brightness saw the same small labels as everyone else. The ceiling keeps
+ * the fixed-height media chrome — poster rails, the player bar, the tab bar — from clipping at the
+ * two largest accessibility sizes, where the labels would otherwise outgrow the row they sit in.
+ */
+private const val MinFontScale = 0.85f
+private const val MaxFontScale = 1.4f
+
 val MaterialTheme.themePalette: ThemeColorPalette
     @Composable
     @ReadOnlyComposable
@@ -229,16 +239,18 @@ fun NuvioTheme(
     val tokens = defaultNuvioThemeTokens(palette, amoled = amoled, colorScheme = colorScheme)
 
     val density = LocalDensity.current
+    val reduceMotion = platformReduceMotionEnabled()
     CompositionLocalProvider(
         LocalDensity provides Density(
             density = density.density,
-            fontScale = 1f,
+            fontScale = density.fontScale.coerceIn(MinFontScale, MaxFontScale),
         ),
         LocalNuvioThemeTokens provides tokens,
         LocalNuvioTypeScale provides NuvioTypeTokens,
         LocalRippleConfiguration provides NuvioRippleConfiguration,
         LocalAppTheme provides appTheme,
         LocalThemePalette provides palette,
+        LocalReduceMotion provides reduceMotion,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

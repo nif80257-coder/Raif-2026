@@ -1,6 +1,8 @@
 package com.nuvio.app.features.streams
 
 import com.nuvio.app.features.addons.AddonStorage
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 
 /**
  * How the stream list is drawn, per profile.
@@ -15,56 +17,80 @@ import com.nuvio.app.features.addons.AddonStorage
  *   quality in different audio — an English original, a Spanish dub, an Arabic one. The viewer picks
  *   the row, not the app. Shortening the list to one row per quality and audio is a switch, and it
  *   is off.
+ *
+ * The three caches are guarded by one lock. They are read from the load coroutine — which runs on a
+ * background dispatcher — and written when the viewer flips a switch on the main thread, and a plain
+ * map shared by two threads is exactly what this platform offers no protection against. The lock is
+ * held only around a map read or a map write: the stored value is read and written outside it, so no
+ * disk access ever happens under it.
  */
 internal object StreamDisplayPreferences {
     private const val OneLinkPerQualityKey = "stream-one-link-per-quality"
     private const val MergeKey = "stream-merge-duplicate-links"
     private const val HideJunkKey = "stream-hide-junk-releases"
 
+    private val lock = SynchronizedObject()
     private val oneLinkPerQualityCache = mutableMapOf<Int, Boolean>()
     private val cache = mutableMapOf<Int, Boolean>()
     private val hideJunkCache = mutableMapOf<Int, Boolean>()
 
     /** Off by default: the sheet lists every link a source answers with. */
     fun oneLinkPerQualityPerSource(profileId: Int): Boolean =
-        oneLinkPerQualityCache.getOrPut(profileId) {
-            storedSwitchIsOn(AddonStorage.loadStartupCache(profileId, OneLinkPerQualityKey))
-        }
+        recall(profileId, oneLinkPerQualityCache, OneLinkPerQualityKey)
 
     fun setOneLinkPerQualityPerSource(profileId: Int, value: Boolean) {
-        if (oneLinkPerQualityCache[profileId] == value) return
-        oneLinkPerQualityCache[profileId] = value
-        AddonStorage.saveStartupCache(profileId, OneLinkPerQualityKey, if (value) "1" else "0")
+        store(profileId, OneLinkPerQualityKey, oneLinkPerQualityCache, value)
     }
 
-    fun mergeDuplicatesAcrossSources(profileId: Int): Boolean =
-        cache.getOrPut(profileId) {
-            mergeDuplicatesFromStoredValue(AddonStorage.loadStartupCache(profileId, MergeKey))
-        }
+    fun mergeDuplicatesAcrossSources(profileId: Int): Boolean = recall(profileId, cache, MergeKey)
 
     fun setMergeDuplicatesAcrossSources(profileId: Int, value: Boolean) {
-        if (cache[profileId] == value) return
-        cache[profileId] = value
-        AddonStorage.saveStartupCache(profileId, MergeKey, if (value) "1" else "0")
+        store(profileId, MergeKey, cache, value)
     }
 
     /** Off by default: a source's camera copies stay listed until the user asks to hide them. */
-    fun hideJunkReleases(profileId: Int): Boolean =
-        hideJunkCache.getOrPut(profileId) {
-            storedSwitchIsOn(AddonStorage.loadStartupCache(profileId, HideJunkKey))
-        }
+    fun hideJunkReleases(profileId: Int): Boolean = recall(profileId, hideJunkCache, HideJunkKey)
 
     fun setHideJunkReleases(profileId: Int, value: Boolean) {
-        if (hideJunkCache[profileId] == value) return
-        hideJunkCache[profileId] = value
-        AddonStorage.saveStartupCache(profileId, HideJunkKey, if (value) "1" else "0")
+        store(profileId, HideJunkKey, hideJunkCache, value)
     }
 
     /** Drops the remembered choice, for when a profile's local data is cleared. */
     fun clear(profileId: Int) {
-        oneLinkPerQualityCache.remove(profileId)
-        cache.remove(profileId)
-        hideJunkCache.remove(profileId)
+        synchronized(lock) {
+            oneLinkPerQualityCache.remove(profileId)
+            cache.remove(profileId)
+            hideJunkCache.remove(profileId)
+        }
+    }
+
+    private fun recall(
+        profileId: Int,
+        cache: MutableMap<Int, Boolean>,
+        key: String,
+    ): Boolean {
+        synchronized(lock) { cache[profileId] }?.let { return it }
+        val loaded = storedSwitchIsOn(AddonStorage.loadStartupCache(profileId, key))
+        synchronized(lock) { cache[profileId] = loaded }
+        return loaded
+    }
+
+    private fun store(
+        profileId: Int,
+        key: String,
+        cache: MutableMap<Int, Boolean>,
+        value: Boolean,
+    ) {
+        val changed = synchronized(lock) {
+            if (cache[profileId] == value) {
+                false
+            } else {
+                cache[profileId] = value
+                true
+            }
+        }
+        if (!changed) return
+        AddonStorage.saveStartupCache(profileId, key, if (value) "1" else "0")
     }
 }
 

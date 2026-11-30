@@ -2,6 +2,8 @@ package com.nuvio.app.features.streams
 
 import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.features.addons.AddonStorage
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -27,12 +29,22 @@ internal object StreamReleaseFailureMemory {
     /** A day: the link is usually re-minted by then, and a longer rest would hide a working file. */
     internal const val RestDurationMs = 24 * 60 * 60 * 1000L
 
+    private val lock = SynchronizedObject()
     private val flowsByProfile = mutableMapOf<Int, MutableStateFlow<Map<String, Long>>>()
 
-    private fun flowFor(profileId: Int): MutableStateFlow<Map<String, Long>> =
-        flowsByProfile.getOrPut(profileId) {
-            MutableStateFlow(loadPersisted(profileId))
-        }
+    /**
+     * The flow for [profileId], created on first use.
+     *
+     * The maps below are touched from the load coroutine and from the screen at once — the sheet
+     * reads the rested keys while the player records a failure on another thread — and a plain map
+     * shared by two threads has no protection on this platform. Only the map lookup and insert are
+     * under the lock; the storage read that fills a new flow happens outside it.
+     */
+    private fun flowFor(profileId: Int): MutableStateFlow<Map<String, Long>> {
+        synchronized(lock) { flowsByProfile[profileId] }?.let { return it }
+        val loaded = MutableStateFlow(loadPersisted(profileId))
+        return synchronized(lock) { flowsByProfile.getOrPut(profileId) { loaded } }
+    }
 
     /**
      * The releases of [profileId] that failed inside the rest window, by the release key the list
@@ -66,7 +78,7 @@ internal object StreamReleaseFailureMemory {
 
     /** Forgets every failed release, used when the profile's own data is cleared. */
     fun clear(profileId: Int) {
-        flowsByProfile.remove(profileId)
+        synchronized(lock) { flowsByProfile.remove(profileId) }
         AddonStorage.saveStartupCache(profileId, CacheName, "{}")
     }
 

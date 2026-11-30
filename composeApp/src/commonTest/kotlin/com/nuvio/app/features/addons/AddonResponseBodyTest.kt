@@ -31,4 +31,34 @@ class AddonResponseBodyTest {
         assertContentEquals(byteArrayOf(), response.bytes)
         assertTrue(response.truncated)
     }
+
+    @Test
+    fun `a body larger than the first chunk is read whole`() = runTest {
+        val payload = ByteArray(200_000) { index -> (index % 251).toByte() }
+
+        val response = readLimitedAddonResponseBody(ByteReadChannel(payload), maxBytes = 8 * 1024 * 1024)
+
+        assertContentEquals(payload, response.bytes)
+        assertFalse(response.truncated)
+    }
+
+    @Test
+    fun `a body that reaches the limit exactly is not truncated`() = runTest {
+        val payload = ByteArray(100_000) { index -> (index % 97).toByte() }
+
+        val response = readLimitedAddonResponseBody(ByteReadChannel(payload), maxBytes = 100_000)
+
+        assertContentEquals(payload, response.bytes)
+        assertFalse(response.truncated)
+    }
+
+    @Test
+    fun `a body past the limit keeps only the limit`() = runTest {
+        val payload = ByteArray(100_000) { index -> (index % 97).toByte() }
+
+        val response = readLimitedAddonResponseBody(ByteReadChannel(payload), maxBytes = 70_000)
+
+        assertContentEquals(payload.copyOf(70_000), response.bytes)
+        assertTrue(response.truncated)
+    }
 }

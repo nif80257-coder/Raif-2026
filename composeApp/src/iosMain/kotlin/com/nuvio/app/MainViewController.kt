@@ -4,6 +4,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.uikit.OnFocusBehavior
 import androidx.compose.ui.window.ComposeUIViewController
+import com.nuvio.app.core.diagnostics.installCrashHandler
+import com.nuvio.app.core.diagnostics.recordLaunchStage
 import com.nuvio.app.core.log.installUnifiedLogWriter
 import com.nuvio.app.core.ui.LocalFold
 import com.nuvio.app.core.ui.LocalVerticalBarPadding
@@ -86,40 +88,50 @@ fun AppGateViewController(
     onMainContentMountChanged: (Boolean) -> Unit,
     onMainContentVisibleChanged: (Boolean) -> Unit,
     verticalBar: VerticalBar,
-): UIViewController = ComposeUIViewController(
-    configure = {
-        onFocusBehavior = OnFocusBehavior.DoNothing
-        opaque = false
-    },
-    content = {
-        CompositionLocalProvider(LocalVerticalBarPadding provides verticalBar.padding) {
-            AppGateOverlay(
-                onActivate = { tab -> onActivate(tab.name) },
-                onAppReady = onAppReady,
-                onMainContentMountChanged = onMainContentMountChanged,
-                onMainContentVisibleChanged = onMainContentVisibleChanged,
-                nativeProfileSwitcherController = nativeProfileSwitcherController,
-                appGateController = appGateController,
-            )
-        }
-    },
-).apply {
-    view.backgroundColor = UIColor.clearColor
+): UIViewController {
+    // The gate is the first surface a launch builds, and it was the one path with no crash handler
+    // installed: an exception thrown there ended the process without leaving a single line behind.
+    installCrashHandler()
+    recordLaunchStage("gate-controller")
+    return ComposeUIViewController(
+        configure = {
+            onFocusBehavior = OnFocusBehavior.DoNothing
+            opaque = false
+        },
+        content = {
+            CompositionLocalProvider(LocalVerticalBarPadding provides verticalBar.padding) {
+                AppGateOverlay(
+                    onActivate = { tab -> onActivate(tab.name) },
+                    onAppReady = onAppReady,
+                    onMainContentMountChanged = onMainContentMountChanged,
+                    onMainContentVisibleChanged = onMainContentVisibleChanged,
+                    nativeProfileSwitcherController = nativeProfileSwitcherController,
+                    appGateController = appGateController,
+                )
+            }
+        },
+    ).apply {
+        view.backgroundColor = UIColor.clearColor
+    }
 }
 
 private fun nuvioComposeViewController(
     verticalBar: VerticalBar = VerticalBar(),
     hinge: Hinge = Hinge(),
     content: @androidx.compose.runtime.Composable () -> Unit,
-): UIViewController = ComposeUIViewController(
-    configure = { onFocusBehavior = OnFocusBehavior.DoNothing },
-    content = {
-        CompositionLocalProvider(
-            LocalVerticalBarPadding provides verticalBar.padding,
-            LocalFold provides hinge.fold,
-            content = content,
-        )
-    },
-).apply {
-    view.backgroundColor = nuvioBackgroundColor
+): UIViewController {
+    installCrashHandler()
+    recordLaunchStage("compose-start")
+    return ComposeUIViewController(
+        configure = { onFocusBehavior = OnFocusBehavior.DoNothing },
+        content = {
+            CompositionLocalProvider(
+                LocalVerticalBarPadding provides verticalBar.padding,
+                LocalFold provides hinge.fold,
+                content = content,
+            )
+        },
+    ).apply {
+        view.backgroundColor = nuvioBackgroundColor
+    }
 }

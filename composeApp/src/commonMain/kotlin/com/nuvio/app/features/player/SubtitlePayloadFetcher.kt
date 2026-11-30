@@ -29,6 +29,8 @@ internal suspend fun fetchSubtitleText(
         headers = headers,
         body = "",
         maxResponseBodyBytes = MaxSubtitlePayloadBytes,
+        // A subtitle link comes from an add-on, so its host is not one this app chose.
+        proxied = true,
     )
     if (response.status !in 200..299) {
         throw AddonHttpStatusException(

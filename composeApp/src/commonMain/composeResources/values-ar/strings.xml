@@ -18,6 +18,8 @@
     <string name="engineering_references_sources_body">مقارنة مع ثلاثة مشاريع مجتمعية: إزالة التكرار بالإصدار لا بالرابط، والإصدار الذي فشل لا يُعرض مرة أخرى، والمصادر الاحتياطية تُسأل فقط عندما تقصر المصادر الأساسية.</string>
     <string name="engineering_references_addon_protocol_title">طبقة بروتوكول الإضافة</string>
     <string name="engineering_references_addon_protocol_body">أين يُقرأ المانيفست، ويُتحقق من العنوان، وتصل إجابة كل مصدر إلى الورقة، مع السقوف التي تمنع مصدرًا بطيئًا من حجب غيره: مكتوبة كمهارة يُلزم بها التغيير التالي.</string>
+    <string name="engineering_references_network_title">نقل الإضافات</string>
+    <string name="engineering_references_network_body">لا يمرّ بالنفق المحلي إلا طلب إلى مضيف لا يملكه التطبيق: إضافة، سكربت مزوّد، ملف ترجمة. خدمات التطبيق نفسها وسيرفر ميديا على الشبكة المحلية بقيت على النقل العادي. النفق الآن يحمل خيطًا واحدًا لكل نفق مع اتجاهين يراقبهما poll، ويغلق الاتجاه الذي ينتهي إغلاقًا نصفيًا، ويُبقي الاتصال الهادئ خمس دقائق بدل قطعه عند ثلاثين ثانية، ويحدّ اتصاله وكتابته، ويفتح منفذًا حرًا ويعيد المحاولة عند فشل الاستماع، ويحوّل رفضه إلى خطأ وجهة لا يُعاد. نتائج التدقيق الثماني عشرة مغلقة؛ ويبقى أنه لا يحمل طلب http غير مشفّر، وأن شيئًا منه لم يُشغَّل على جهاز بعد.</string>
     <string name="engineering_references_player_title">المشغّل</string>
     <string name="engineering_references_player_body">لا يوفر libmpv واجهة عرض Metal على iOS، لذا يبقى العرض بـOpenGL ES؛ ولا fontconfig تحت libass، وسجل بناء المشروع المرجعي يُقرأ قبل تخمين أي علم بناء.</string>
     <string name="engineering_references_review_title">مراجعة المراجع</string>
