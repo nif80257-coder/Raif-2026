@@ -540,3 +540,34 @@ error: Unable to resolve module dependency: 'CinemaxKit' (in target 'CINEMAXTest
 جهاز)؛ واجهة Compose داخل التطبيق غير موصولة بـSwiftUI (`MainViewController()` لا يُنادى)؛
 `InterfaceSwitch.ios.kt` ينشر إشعارًا لا مستمع له من SwiftUI؛ ولا اختبارات تُشغَّل على جهاز البناء
 (`xcrun simctl list devices available` فارغ).
+
+
+
+### 20. فحص ثانٍ بعد الإصلاح (البناء ٣١٠)
+
+**منهج الفحص:** بحث ثابت في `CinemaSwiftUI.swift` (السطح المُشحَن) و`AppleBridge.kt` عن أصناف عيوب
+معروفة، لا قراءة انطباعية.
+
+**فُحص وكان نظيفًا:** لا `try!` ولا `as!` ولا `fatalError` ولا `.first!`؛ لا `TODO`/`FIXME`؛ لا
+`NavigationView` ولا `foregroundColor(` ولا `MagnificationGesture` ولا `DispatchQueue.main.sync`؛ كل
+أصناف `ObservableObject` العشرة (`HomeModel`, `DetailModel`, `SearchModel`, `SearchIndex`,
+`LibraryModel`, `ListsStore`, `DownloadManager`, `EventLog`, `ConnectivityMonitor`,
+`CinemaNavigator`) موسومة `@MainActor`؛ `EventLog` محدود بـ٢٠٠ سطر و`searchHistory` بعشرة؛
+`streamCache` بثلاثين؛ ذاكرة الصور محدودة `countLimit = 160` و`totalCostLimit = 96MB`.
+
+**أُصلح في هذه الجولة:**
+
+1. **`downloadUpcoming` كان يختار صفًّا غير قابل للتنزيل:** كان الشرط `externalUrl == nil` بدل
+   `isPlayable`، فصفّ التورنت (بذرة بلا ملف) يُختار ثم ترفضه قائمة التنزيل بلا كلمة. صار
+   `isPlayable`، والرسالة تقول «أُضيفت N من M حلقات» بدل ادّعاء أن الكل أُضيف.
+2. **`downloadEpisode` كان يقول «أُضيفت» فوق رفض:** صار يقرأ `DownloadManager.refusal` ويعرضه.
+3. **تنزيل الفيلم من لوحة المشغّل:** كان يغلق اللوحة صامتًا مهما حدث؛ صار يكتب الرفض أو «أُضيف إلى
+   التنزيل» في `shotNote`.
+
+**تحقّق:** `xcode_build` Debug نجح، ثم Release وتوقيع ورفع، و`curl`: صفحة `200`، `/app.ipa` `200`
+بـ `content-length: 34989482`، `bundle-version = 310`.
+
+**لا أزعم «صفر أخطاء»:** ما أستطيع إثباته أن هذه الأصناف المفحوصة نظيفة، وأن العيوب الثلاثة أعلاه
+أُغلقت. ما لا أستطيع إثباته هو سلوك الواجهة على جهاز: لا مُحاكي على جهاز البناء (`simctl` فارغ)،
+ولا أرى الشاشة. تبقى بنود معروفة تحتاج جهازًا: مفتاح TMDB في Keychain، ووصل واجهة Compose،
+وإشعار `InterfaceSwitch` بلا مستمع.

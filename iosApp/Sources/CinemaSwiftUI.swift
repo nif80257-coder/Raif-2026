@@ -4532,6 +4532,11 @@ struct PlayerScreen: View {
                             headers: currentHeaders,
                             subtitleUrl: externalSubtitle ?? addonSubtitles.first?.url
                         )
+                        // The panel used to close either way: a refused link left
+                        // the viewer believing the film was downloading.
+                        shotNote = (DownloadManager.shared.refusal?.isEmpty == false
+                                    ? DownloadManager.shared.refusal
+                                    : "أُضيف إلى التنزيل")
                         showOptions = false
                     },
                     onCopyLink: {
@@ -7998,8 +8003,14 @@ struct DetailView: View {
                     urlString: best.url,
                     headers: best.headers ?? [:]
                 )
-                copied = "أُضيفت \(entry.name) إلى التنزيل"
-                Haptics.select()
+                // The queue refuses a link it cannot fetch, and saying "أُضيفت"
+                // over a refusal is the reason a download looked like it vanished.
+                if let refusal = DownloadManager.shared.refusal, !refusal.isEmpty {
+                    copied = refusal
+                } else {
+                    copied = "أُضيفت \(entry.name) إلى التنزيل"
+                    Haptics.select()
+                }
             }
         }
     }
@@ -8020,22 +8031,26 @@ struct DetailView: View {
             var picks: [(title: String, url: String, headers: [String: String])] = []
             for next in upcoming {
                 let streams = await CinemaAPI.shared.freshStreams(for: next.id, type: item.type)
-                guard let best = streams.first(where: { $0.externalUrl == nil }) else { continue }
+                // isPlayable, not "no external URL": a torrent row has no page but
+                // no file either, and picking it queued nothing and said nothing.
+                guard let best = streams.first(where: { $0.isPlayable }) else { continue }
                 picks.append(("\(item.name) · \(next.name)", best.url, best.headers ?? [:]))
             }
             await MainActor.run {
+                var added = 0
                 for pick in picks {
                     DownloadManager.shared.start(
                         title: pick.title,
                         urlString: pick.url,
                         headers: pick.headers
                     )
+                    if DownloadManager.shared.refusal == nil { added += 1 }
                 }
-                copied = picks.isEmpty
-                    ? "لم يُعثر على رابط لحلقة قادمة"
-                    : "أُضيفت \(picks.count) حلقات إلى التنزيل"
-                EventLog.shared.add("download", "حلقات بعد \(entry.name): \(picks.count)")
-                if !picks.isEmpty { Haptics.select() }
+                copied = added == 0
+                    ? (DownloadManager.shared.refusal ?? "لم يُعثر على رابط لحلقة قادمة")
+                    : "أُضيفت \(added) من \(upcoming.count) حلقات إلى التنزيل"
+                EventLog.shared.add("download", "حلقات بعد \(entry.name): \(added)/\(upcoming.count)")
+                if added > 0 { Haptics.select() }
             }
         }
     }
