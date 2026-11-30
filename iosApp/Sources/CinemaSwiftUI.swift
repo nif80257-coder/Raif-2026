@@ -189,7 +189,7 @@ struct CinemaPressStyle: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed ? scale : 1)
             .animation(.spring(response: 0.28, dampingFraction: 0.7), value: configuration.isPressed)
-            .onChange(of: configuration.isPressed) { pressed in
+            .onChange(of: configuration.isPressed) { _, pressed in
                 if pressed { Haptics.tap() }
             }
     }
@@ -1181,7 +1181,10 @@ final class CinemaAPI {
             // Every addon is asked for its manifest, so a slow host can hold the
             // answer for a while — but not forever: a check that never answers
             // used to leave the row saying «جارٍ الفحص…» for the whole session.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 45) {
+            // The wait is a task, so it can be cancelled with the screen instead
+            // of a queue block that outlives it.
+            Task {
+                try? await Task.sleep(nanoseconds: 45_000_000_000)
                 guard once.claim() else { return }
                 continuation.resume(returning: [])
             }
@@ -1911,6 +1914,18 @@ struct PosterCard: View {
     var onLongClick: (() -> Void)? = nil
     let onOpen: () -> Void
 
+    /// What VoiceOver reads for this card: the title, its kind, its rating and
+    /// how far it was watched. The artwork alone tells a screen reader nothing.
+    private var accessibilityTitle: String {
+        var parts = [item.name]
+        if item.type == "movie" { parts.append("فيلم") }
+        if item.type == "series" { parts.append("مسلسل") }
+        if let rating = item.rating, !rating.isEmpty { parts.append("تقييم \(rating)") }
+        if saved { parts.append("محفوظ") }
+        if progress > 0.01 { parts.append("أُنجز \(Int(progress * 100)) بالمئة") }
+        return parts.joined(separator: "، ")
+    }
+
     var body: some View {
         Button(action: onOpen) {
             VStack(alignment: .leading, spacing: 8) {
@@ -1990,6 +2005,11 @@ struct PosterCard: View {
             .frame(width: width)
         }
         .buttonStyle(CinemaPressStyle())
+        // One element for the whole card: the poster, the badges and the title
+        // used to be read one by one, and the picture by its file name.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(accessibilityTitle))
+        .accessibilityAddTraits(.isButton)
         .simultaneousGesture(
             LongPressGesture(minimumDuration: 0.45).onEnded { _ in
                 onLongClick?()
@@ -2144,7 +2164,7 @@ struct HeroCarousel: View {
                 .padding(.bottom, 12)
             }
         }
-        .onChange(of: index) { value in
+        .onChange(of: index) { _, value in
             guard items.indices.contains(value) else { return }
             Task {
                 let colors = await PaletteSampler.colors(for: items[value].posterURL)
@@ -4011,7 +4031,7 @@ struct PlayerScreen: View {
                         GeometryReader { geo in
                             Color.clear
                                 .onAppear { surfaceWidth = geo.size.width }
-                                .onChange(of: geo.size.width) { value in
+                                .onChange(of: geo.size.width) { _, value in
                                     surfaceWidth = value
                                 }
                         }
@@ -4515,7 +4535,11 @@ struct PlayerScreen: View {
                         )
                         // This panel is a sheet on its way out: the player waits for
                         // it rather than losing the presentation to it.
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                        // This panel is a sheet on its way out: the player waits
+                        // for it rather than losing the presentation to it. The
+                        // wait is a task, so leaving the screen cancels it.
+                        Task {
+                            try? await Task.sleep(nanoseconds: 450_000_000)
                             systemTakeover = takeover
                         }
                     },
@@ -4699,7 +4723,7 @@ struct PlayerScreen: View {
                 options: .notifyOthersOnDeactivation
             )
         }
-        .onChange(of: duration) { value in
+        .onChange(of: duration) { _, value in
             // The track list is only reliable once the file is demuxed.
             if value > 0 {
                 if subtitleTracks.isEmpty, audioTracks.isEmpty { loadTracks() }
@@ -5120,7 +5144,10 @@ struct PlayerScreen: View {
             type: type,
             sources: pool
         )
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+        // The takeover opens one presentation later than the panel that asked for
+        // it; a task carries the wait so leaving the film cancels it.
+        Task {
+            try? await Task.sleep(nanoseconds: 300_000_000)
             systemTakeover = takeover
         }
     }
@@ -7428,7 +7455,7 @@ struct DetailView: View {
         .task(id: item.id) {
             similar = await CinemaAPI.shared.similar(item: item)
         }
-        .onChange(of: model.streams) { streams in
+        .onChange(of: model.streams) { _, streams in
             // The list grows with every addon's answer, so each answer used to
             // start another round of measuring: a dozen rounds of half-megabyte
             // downloads froze the screen along with the link. The measuring waits
@@ -9140,9 +9167,6 @@ final class SearchModel: ObservableObject {
     @Published var results: [CinemaItem] = []
     @Published var loading = false
     @Published var error: String?
-    /// How many sources have answered the live search so far. The line under the
-    /// field reads it while the run goes on, so it stays.
-    @Published var answered = 0
 
     private var task: Task<Void, Never>?
     private var generation = 0
@@ -9167,7 +9191,6 @@ final class SearchModel: ObservableObject {
             task?.cancel()
             task = nil
             loading = false
-            answered = 0
             error = nil
             results = last.results
             return
@@ -9178,14 +9201,12 @@ final class SearchModel: ObservableObject {
         let token = "search-\(current)"
         loading = true
         error = nil
-        answered = 0
         let running = Task { [weak self] in
             guard let self else { return }
             let found = await CinemaAPI.shared.searchStreaming(text, token: token) { partial in
                 Task { @MainActor in
                     guard self.generation == current else { return }
                     self.results = partial
-                    self.answered += 1
                 }
             }
             await MainActor.run {
@@ -9398,9 +9419,12 @@ struct SearchView: View {
                     if model.loading {
                         HStack(spacing: 8) {
                             ProgressView().tint(CinemaTheme.accent)
-                            Text(model.answered == 0
+                            // The rate of answers is not something the bridge
+                            // reports, so the line counts results and nothing
+                            // it cannot back up.
+                            Text(model.results.isEmpty
                                  ? "يبحث في كل المصادر…"
-                                 : "يُتابع · \(model.results.count) نتيجة من \(model.answered) مصدرًا")
+                                 : "يُتابع · \(model.results.count) نتيجة")
                                 .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(CinemaTheme.muted)
                             Spacer()
@@ -9461,7 +9485,6 @@ struct SearchView: View {
                                 many: "نتيجة"
                             )
                             + (model.loading ? " حتى الآن" : "")
-                            + (model.answered > 0 ? " · \(model.answered) مصدرًا" : "")
                         )
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(CinemaTheme.muted)
@@ -9524,7 +9547,7 @@ struct SearchView: View {
                 index.refresh()
                 typing = true
             }
-            .onChange(of: query) { value in
+            .onChange(of: query) { _, value in
                 // The index is rebuilt once when the screen opens, not on every
                 // letter: rebuilding it per keystroke is what made typing wait.
                 instant = index.search(value)
@@ -10718,13 +10741,13 @@ struct CinemaRootView: View {
                 lists: ListsStore.shared.lists
             )
         }
-        .onChange(of: scenePhase) { phase in
+        .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 if appLock { authenticate() }
                 handlePendingCommand()
             }
         }
-        .onChange(of: navigator.tab) { value in
+        .onChange(of: navigator.tab) { _, value in
             // A screen that cannot change the tab asks for one here, and the ask
             // is cleared so the same tab can be asked for again later.
             guard let value else { return }
@@ -11186,6 +11209,15 @@ struct HypeCard: View {
     var saved = false
     let onOpen: () -> Void
 
+    /// What VoiceOver reads: the title, the meta line, and how far it was watched.
+    private var accessibilityTitle: String {
+        var parts = [item.name]
+        if !meta.isEmpty { parts.append(meta) }
+        if saved { parts.append("محفوظ") }
+        if progress > 0.01 { parts.append("أُنجز \(Int(progress * 100)) بالمئة") }
+        return parts.joined(separator: "، ")
+    }
+
     private var meta: String {
         var parts: [String] = []
         if let year = item.releaseInfo, !year.isEmpty { parts.append(year) }
@@ -11232,6 +11264,11 @@ struct HypeCard: View {
             .frame(width: width, alignment: .leading)
         }
         .buttonStyle(CinemaPressStyle())
+        // One element for the card, so a screen reader says the title and its
+        // meta instead of reading the artwork and each badge separately.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(accessibilityTitle))
+        .accessibilityAddTraits(.isButton)
     }
 }
 
@@ -17580,7 +17617,7 @@ struct DataSettings: View {
                     // Asking here, the moment it is turned on, is the only place
                     // the prompt makes sense: without it the switch said «on»
                     // while iOS dropped every alert in silence.
-                    .onChange(of: notifications) { value in
+                    .onChange(of: notifications) { _, value in
                         guard value else { return }
                         UNUserNotificationCenter.current().requestAuthorization(
                             options: [.alert, .sound, .badge]

@@ -2,7 +2,10 @@ name: CINEMAX
 options:
   bundleIdPrefix: com.cinemax
   deploymentTarget:
-    iOS: "16.0"
+    # 17.0, not 16.0: MPVKit and FFmpeg are built for 17.5, so the linker
+    # already warned about the mismatch, and iOS 17 is what the deprecated
+    # single-parameter onChange needed to be replaced.
+    iOS: "17.0"
   createIntermediateGroups: true
 packages:
   MPVKit:
@@ -11,7 +14,7 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
     TARGETED_DEVICE_FAMILY: "1,2"
     ENABLE_USER_SCRIPT_SANDBOXING: NO
     # The shared Kotlin framework is built for arm64 only (iosArm64 and
@@ -32,7 +35,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.cinemax.app
         PRODUCT_NAME: CINEMAX
-        CURRENT_PROJECT_VERSION: 311
+        CURRENT_PROJECT_VERSION: 312
         MARKETING_VERSION: "1.1.0"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
@@ -96,7 +99,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.cinemax.app.tests
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "5.0"
-        IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
         # The app module imports the Kotlin framework, so the test target has to
         # resolve that same module when it reads the app's Swift interface.
         OTHER_LDFLAGS: "$(inherited) -ObjC -framework CinemaxKit"

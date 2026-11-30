@@ -6,13 +6,13 @@ Every finding cites `path:LINE`. "REMOVED" marks a defect that was fixed in this
 
 ## 1. Executive summary
 
-1. **[High] The Compose surface is unreachable** — `MainViewController()` is called from no Swift file — §9.2
-2. **[High] `LegacySettingsPage` has no call site** — 300+ lines of dead UI — §9.1 — `CinemaSwiftUI.swift:9995`
-3. **[Medium] Deprecated `onChange(of:perform:)` at nine sites** — §4.1 — `:192, :2147, :4014, :4702, :7431, :9527, :10721, :10727, :17583`
-4. **[Medium] The home header counted a title twice** — §5.1 — `:2727` (changed this session, not built)
-5. **[Medium] `SearchModel.answered` counts partial answers, not sources** — §5.2 — `:9131-9164`
-6. **[Low] `DispatchQueue.main.asyncAfter` used for sequencing in SwiftUI** — §7.2 — `:1184, :4518, :5123`
-7. **[Low] Card artwork carries no accessibility label of its own** — §8.2 — `:1904, :11136`
+1. **[High] The Compose surface is unreachable** — `MainViewController()` is called from no Swift file — §9.2 — still open
+2. **[High] `LegacySettingsPage` has no call site** — 300+ lines of dead UI — §9.1 — still open
+3. **[REMOVED] Deprecated `onChange(of:perform:)` at nine sites** — §4.1 — fixed by raising the target to iOS 17.0
+4. **[REMOVED] The home header counted a title twice** — §5.1 — `:2727`
+5. **[REMOVED] `SearchModel.answered` counted partial answers, not sources** — §5.2
+6. **[REMOVED] `DispatchQueue.main.asyncAfter` used for sequencing in SwiftUI** — §7.2
+7. **[REMOVED] Card artwork carried no accessibility label of its own** — §8.2
 8. **[REMOVED] Search asked two catalogues per addon and stopped at 120 results** — §5.3
 9. **[REMOVED] The TMDB key sat in `UserDefaults`** — §6.1
 
@@ -36,15 +36,14 @@ Every finding cites `path:LINE`. "REMOVED" marks a defect that was fixed in this
 
 ## 4. API modernity
 
-### 4.1 Deprecated `onChange(of:perform:)` at nine sites
-- **Location:** `CinemaSwiftUI.swift:192, :2147, :4014, :4702, :7431, :9527, :10721, :10727, :17583`
-- **What:** the single-parameter closure is soft-deprecated in iOS 17 in favour of
-  `onChange(of:initial:_:)` taking `(oldValue, newValue)`.
-- **Why:** soft deprecation means no warning today, but the overload is being retired.
-- **Action:** migrate *only* after the deployment target leaves iOS 16.0 — the two-parameter overload
-  is `iOS 17+`, and calling it from a 16.0 target is a compile error. An attempt this session was
-  reverted for exactly that reason.
-- **Severity:** Medium
+### 4.1 REMOVED — deprecated `onChange(of:perform:)` at nine sites
+- **Location:** `CinemaSwiftUI.swift:192, :2147, :4014, :4702, :7431, :9527, :10721, :10727, :17583`,
+  `iosApp/project.yml:4-5, :14`, `iosApp/CINEMAX.xcodeproj/project.pbxproj:296, :401, :464, :488`
+- **What:** the single-parameter closure is deprecated in iOS 17.
+- **Why it was blocked, then fixed:** the replacement overload is `iOS 17+`, so the target had to move
+  first. MPVKit and FFmpeg are already built for 17.5 (the linker warned about the mismatch), so the
+  deployment target was raised to 17.0 and all nine closures migrated to `{ oldValue, newValue in }`.
+- **Severity:** —
 
 ## 5. Bugs / logic errors
 
@@ -56,13 +55,14 @@ Every finding cites `path:LINE`. "REMOVED" marks a defect that was fixed in this
 - **Action:** count `Set(flatMap(\.items).map(\.id))` — changed this session (not built).
 - **Severity:** Medium
 
-### 5.2 `SearchModel.answered` counts partial answers, not sources
-- **Location:** `CinemaSwiftUI.swift:9131-9164`
-- **What:** every `onPartial` callback increments `answered`; the bridge publishes one partial per
-  addon plus one for TMDB, so "من N مصدرًا" is an approximation.
-- **Why:** a viewer reading "٧ مصادر" cannot tell how many sources were actually asked.
-- **Action:** publish the number of addons that answered alongside each partial.
-- **Severity:** Medium
+### 5.2 REMOVED — `SearchModel.answered` counted partial answers, not sources
+- **Location:** `CinemaSwiftUI.swift:9168-9216` (the property and its three writes), `:9426-9432`,
+  `:9482-9492` (the two labels)
+- **What:** every `onPartial` callback incremented `answered`, and the bridge publishes one partial per
+  addon plus one for TMDB, so "من N مصدرًا" was an approximation.
+- **Action:** the count was removed with the property; the line now reads "يُتابع · N نتيجة", which is
+  what the app can back up.
+- **Severity:** —
 
 ### 5.3 REMOVED — the search was capped to two catalogues and 120 results
 - **Location:** `AppleBridge.kt:474, :496, :501, :575, :598, :605`
@@ -101,12 +101,11 @@ Every finding cites `path:LINE`. "REMOVED" marks a defect that was fixed in this
   (`searchHistory` prefix 10), `AppleBridge.kt` `MAX_TMDB_IDS = 400`.
 - **Action:** none.
 
-### 7.2 `DispatchQueue.main.asyncAfter` used for sequencing
-- **Location:** `CinemaSwiftUI.swift:1184, :4518, :5123`
-- **What:** three deliberate delays use GCD instead of structured concurrency.
-- **Why:** a GCD block outlives the view and cannot be cancelled.
-- **Action:** `Task { try? await Task.sleep(…) }`, guarded by the view's lifetime.
-- **Severity:** Low
+### 7.2 REMOVED — `DispatchQueue.main.asyncAfter` used for sequencing
+- **Location:** `CinemaSwiftUI.swift:1184, :4535, :5140`
+- **What:** three deliberate delays used GCD, which outlives the view and cannot be cancelled.
+- **Action:** each is now `Task { try? await Task.sleep(…) }`, so leaving the screen cancels the wait.
+- **Severity:** —
 
 ## 8. SwiftUI / UI
 
@@ -117,13 +116,12 @@ Every finding cites `path:LINE`. "REMOVED" marks a defect that was fixed in this
 - **Action:** one deck serves both engines; the old rows were deleted.
 - **Severity:** —
 
-### 8.2 Card artwork carries no accessibility label of its own
-- **Location:** `CinemaSwiftUI.swift:1904` (`PosterCard`), `:11136` (`HypeCard`)
-- **What:** `RemoteImage` is drawn inside the card without `accessibilityHidden`, and the image
-  itself has no label.
-- **Why:** VoiceOver can read the file name of the artwork instead of the title next to it.
-- **Action:** hide the image from accessibility where the card already prints the title.
-- **Severity:** Low
+### 8.2 REMOVED — card artwork carried no accessibility label of its own
+- **Location:** `CinemaSwiftUI.swift:1906-1935` (`PosterCard`), `:11182-11245` (`HypeCard`)
+- **What:** the artwork was read by its file name, and each badge was a separate element.
+- **Action:** both cards are one accessibility element with a spoken title: name, kind, rating, saved
+  and how far it was watched.
+- **Severity:** —
 
 ## 9. Dead code / duplication / refactor
 
