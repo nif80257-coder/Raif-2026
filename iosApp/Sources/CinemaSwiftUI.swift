@@ -153,8 +153,11 @@ enum CinemaTheme {
             : Color(red: 0.047, green: 0.039, blue: 0.063)
     }
 
+    /// Deferred to `CinemaxPrefs.reduceMotion`, which also honours the system's Reduce Motion
+    /// switch. This copy used to read only the app's own row, so the home hero kept rotating for
+    /// a viewer who had turned motion off in Settings.
     static var reduceMotion: Bool {
-        UserDefaults.standard.bool(forKey: "cinemax.reduceMotion")
+        CinemaxPrefs.reduceMotion
     }
 
     /// The raised panel the rows sit on, above the page's own base.
@@ -2959,6 +2962,276 @@ struct PlayerActionButton: View {
     }
 }
 
+// MARK: - Player deck
+
+/// One panel with every tool the player has: the timeline, the transport and the
+/// row of actions, drawn once along the bottom of the picture. Both players use
+/// it, so the two screens cannot drift apart again, and the top edge carries
+/// nothing but the way out and what is playing. A viewer never finds the same
+/// button twice, and the film keeps the middle of the screen.
+struct PlayerDeck<MenuContent: View>: View {
+    /// Where the film is now, what it holds whole, and how far libmpv has
+    /// already pulled; all three in seconds.
+    var position: Double
+    var duration: Double
+    var buffered: Double = 0
+    /// Where the file's own chapters begin, drawn as marks in the track.
+    var marks: [Double] = []
+    /// True while a finger is on the track, with the place it is touching.
+    var scrubbing: Bool = false
+    var scrubValue: Double = 0
+    /// The chapter the film is inside, and the one-line note a tap left behind.
+    var chapter: String?
+    var note: String?
+    var sleepSeconds: Int?
+    var showsRemaining: Bool = false
+    var playing: Bool = false
+    var buffering: Bool = false
+    var speed: Double = 1
+    var hasEpisodes: Bool = false
+    var hasChapters: Bool = false
+    /// Offered only when the source list holds another link, or when Picture in
+    /// Picture is the one this screen can start.
+    var onSources: (() -> Void)? = nil
+    var onPictureInPicture: (() -> Void)? = nil
+
+    var onSeek: (Double) -> Void
+    var onScrubChange: (Bool) -> Void = { _ in }
+    var onPreview: (Double) -> Void = { _ in }
+    var onToggleRemaining: () -> Void = {}
+    var onPlayPause: () -> Void = {}
+    var onBackward: () -> Void = {}
+    var onForward: () -> Void = {}
+    var onBackwardLong: (() -> Void)? = nil
+    var onForwardLong: (() -> Void)? = nil
+    var onOptions: () -> Void = {}
+    var onEpisodes: (() -> Void)? = nil
+    var onChapters: (() -> Void)? = nil
+    @ViewBuilder var moreMenu: () -> MenuContent
+
+    private var shownPosition: Double { scrubbing ? scrubValue : position }
+
+    /// Frosted glass over a dark tint: the panel reads on a bright scene and
+    /// never turns into a flat black bar across the picture.
+    private var panel: some View {
+        RoundedRectangle(cornerRadius: 28, style: .continuous)
+            .fill(.ultraThinMaterial)
+            .overlay(
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .fill(Color.black.opacity(0.38))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.45), radius: 26, y: 12)
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            header
+            CinemaScrubber(
+                value: position,
+                duration: duration,
+                onSeek: onSeek,
+                onEditingChanged: onScrubChange,
+                onPreview: onPreview,
+                buffered: buffered,
+                marks: marks
+            )
+            times
+            Rectangle()
+                .fill(Color.white.opacity(0.09))
+                .frame(height: 1)
+            transport
+            actions
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .background(panel)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 6)
+    }
+
+    /// The chapter name, the note a tap left, and the sleep timer — each one
+    /// only while it has something to say, so the panel never keeps an empty row.
+    @ViewBuilder
+    private var header: some View {
+        if chapter != nil || note != nil || sleepSeconds != nil {
+            HStack(spacing: 8) {
+                if let chapter, !chapter.isEmpty {
+                    Text(chapter)
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(CinemaTheme.accent)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 6)
+                if let note {
+                    Text(note)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.75))
+                        .lineLimit(1)
+                        .transition(.opacity)
+                }
+                if let sleepSeconds {
+                    Label(CinemaScrubber.clock(Double(sleepSeconds)), systemImage: "moon.zzz.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(CinemaTheme.accent)
+                        .monospacedDigit()
+                }
+            }
+        }
+    }
+
+    /// The two clocks, laid out left to right even in Arabic: time only runs one
+    /// way, so a mirrored timeline feels broken under the thumb. A tap swaps the
+    /// right-hand clock between what is left and what the film holds whole.
+    private var times: some View {
+        HStack(spacing: 8) {
+            Text(CinemaScrubber.clock(shownPosition))
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(.white)
+                .monospacedDigit()
+            Spacer(minLength: 8)
+            Button {
+                Haptics.select()
+                onToggleRemaining()
+            } label: {
+                Text(
+                    showsRemaining
+                        ? "−" + CinemaScrubber.clock(max(0, duration - position))
+                        : CinemaScrubber.clock(duration)
+                )
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.white.opacity(0.55))
+                .monospacedDigit()
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("الوقت المتبقي أو الكامل"))
+        }
+        .environment(\.layoutDirection, .leftToRight)
+    }
+
+    /// The three buttons the thumb reaches for without looking, in the middle
+    /// of the panel: a step back, play or pause, a step forward.
+    private var transport: some View {
+        HStack(spacing: 24) {
+            Spacer(minLength: 0)
+            skip(backward: true)
+            playPause
+            skip(backward: false)
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func skip(backward: Bool) -> some View {
+        Button {
+            if backward { onBackward() } else { onForward() }
+        } label: {
+            Image(systemName: SkipGlyph.name(backward: backward))
+                .font(.system(size: 26, weight: .regular))
+                .foregroundStyle(.white)
+                .frame(width: 54, height: 54)
+                .contentShape(Circle())
+        }
+        .buttonStyle(CinemaPressStyle())
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.45).onEnded { _ in
+                if backward { onBackwardLong?() } else { onForwardLong?() }
+            }
+        )
+        .accessibilityLabel(Text(backward ? "تأخير" : "تقديم"))
+    }
+
+    /// The one play button in the app, filled with the accent so it is the
+    /// first thing the eye lands on. The spinner takes its glyph, never its
+    /// place, so the row does not move while a link catches up.
+    private var playPause: some View {
+        Button {
+            Haptics.tap()
+            onPlayPause()
+        } label: {
+            ZStack {
+                Circle()
+                    .fill(CinemaTheme.accent)
+                    .frame(width: 58, height: 58)
+                    .shadow(color: CinemaTheme.accent.opacity(0.45), radius: 16, y: 4)
+                if buffering {
+                    ProgressView()
+                        .tint(.black)
+                        .scaleEffect(0.9)
+                } else {
+                    Image(systemName: playing ? "pause.fill" : "play.fill")
+                        .font(.system(size: 24, weight: .heavy))
+                        .foregroundStyle(.black)
+                }
+            }
+            .frame(width: 58, height: 58)
+            .contentShape(Circle())
+        }
+        .buttonStyle(CinemaPressStyle())
+        .accessibilityLabel(Text(playing ? "إيقاف مؤقت" : "تشغيل"))
+    }
+
+    /// Everything that is not a transport: one row, equal widths, one place.
+    /// A viewer who wants subtitles, another link or the next episode never has
+    /// to look at two edges of the screen for the same thing.
+    private var actions: some View {
+        HStack(spacing: 0) {
+            action(
+                "slider.horizontal.3",
+                speed == 1 ? "خيارات" : String(format: "%g×", speed),
+                onOptions
+            )
+            if let onSources {
+                action("arrow.triangle.2.circlepath", "مصدر آخر", onSources)
+            }
+            if hasEpisodes, let onEpisodes {
+                action("rectangle.stack", "الحلقات", onEpisodes)
+            } else if hasChapters, let onChapters {
+                action("list.number", "الفصول", onChapters)
+            }
+            if let onPictureInPicture {
+                action("pip.enter", "نافذة", onPictureInPicture)
+            }
+            Menu {
+                moreMenu()
+            } label: {
+                deckLabel("ellipsis", "المزيد")
+            }
+            .accessibilityLabel(Text("المزيد"))
+        }
+    }
+
+    private func action(_ system: String, _ title: String, _ run: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.tap()
+            run()
+        } label: {
+            deckLabel(system, title)
+        }
+        .buttonStyle(CinemaPressStyle())
+        .accessibilityLabel(Text(title))
+    }
+
+    private func deckLabel(_ system: String, _ title: String) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: system)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(.white)
+                .frame(height: 18)
+            Text(title)
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.6))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 42)
+        .contentShape(Rectangle())
+    }
+}
+
 /// The timeline the player draws itself: a thin track that thickens under the
 /// finger, an accent fill and no thumb at all, so nothing round sits on top of
 /// the picture. It is laid out left to right even in Arabic, because time only
@@ -3343,8 +3616,9 @@ struct PlayerScreen: View {
 
     // MARK: - Controls
 
-    /// The top row: the way out, what is playing, and the actions a viewer
-    /// reaches for while watching. Everything else folds into the ⋯ menu.
+    /// The top edge: the way out, what is playing and with which engine, and
+    /// nothing else. Every other tool lives in the deck at the bottom, so the
+    /// same button is never drawn on both edges of the picture.
     private var topControls: some View {
         HStack(spacing: 12) {
             PlayerTopButton(system: "xmark") { dismiss() }
@@ -3362,23 +3636,6 @@ struct PlayerScreen: View {
             if switching {
                 ProgressView().tint(.white).scaleEffect(0.85)
             }
-            if episodes.count > 1 {
-                PlayerTopButton(system: "rectangle.stack") {
-                    playerSheet = .episodes
-                }
-            }
-            PlayerTopButton(system: "slider.horizontal.3") { openOptions() }
-            Menu {
-                moreActions
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(.white)
-                    .frame(width: 38, height: 38)
-                    .background(Color.black.opacity(0.32), in: Circle())
-                    .contentShape(Circle())
-            }
-            .accessibilityLabel(Text("المزيد"))
         }
     }
 
@@ -3519,38 +3776,122 @@ struct PlayerScreen: View {
         }
     }
 
-    /// The transport in the middle of the picture: bare glyphs with no discs,
-    /// the way the native players draw them. The spinner takes the play button's
-    /// place while the link catches up, so the centre never says two things.
-    private var transportControls: some View {
-        HStack(spacing: 34) {
-            skipButton(backward: true)
-            if buffering, duration > 1, playerError == nil {
-                ProgressView()
-                    .tint(.white)
-                    .scaleEffect(1.25)
-                    .frame(width: 74, height: 74)
-            } else {
-                Button {
-                    Haptics.tap()
-                    playing.toggle()
-                    if playing { player?.playPlayback() } else { player?.pausePlayback() }
-                } label: {
-                    Image(systemName: playing ? "pause.fill" : "play.fill")
-                        .font(.system(size: 34, weight: .medium))
-                        .foregroundStyle(.white)
-                        .frame(width: 74, height: 74)
-                        .contentShape(Circle())
+    /// A jump of the length set in Settings → التشغيل.
+    private func tapSkip(backward: Bool) {
+        // A hold has just jumped three steps: this release is the same press,
+        // not a second one. An older hold expires, so a press that ended off
+        // the button never swallows the next tap.
+        if Date().timeIntervalSince(skipHeldAt) < 0.8 {
+            skipHeldAt = .distantPast
+            return
+        }
+        Haptics.tap()
+        seek(by: backward ? -seekStep : seekStep)
+    }
+
+    /// A press and hold that takes three of them.
+    private func holdSkip(backward: Bool) {
+        skipHeldAt = Date()
+        Haptics.tap()
+        seek(by: backward ? -seekStep * 3 : seekStep * 3)
+    }
+
+    /// The chips that belong to a moment rather than to the film: the opening a
+    /// viewer can jump, the episode that is about to start. They float above the
+    /// deck while they apply and leave no gap behind when they do not.
+    @ViewBuilder
+    private var momentChips: some View {
+        if showsMomentChips {
+            HStack(spacing: 8) {
+                if startMs > 30_000, position < 120 {
+                    chip("من البداية", system: "backward.end.fill") {
+                        Haptics.tap()
+                        position = 0
+                        player?.seekTo(0)
+                    }
                 }
-                .buttonStyle(CinemaPressStyle())
-                .accessibilityLabel(Text(playing ? "إيقاف مؤقت" : "تشغيل"))
+                if skipIntroEnabled, duration > 300, position > 5, position < 90 {
+                    chip("تخطي المقدمة", system: "forward.fill") {
+                        Haptics.tap()
+                        seek(by: 85)
+                    }
+                }
+                if upNext != nil, duration > 0, position > duration - 60 {
+                    chip("الحلقة التالية", system: "forward.end.fill") {
+                        Haptics.tap()
+                        playNext()
+                    }
+                }
+                Spacer(minLength: 0)
             }
-            skipButton(backward: false)
+            .padding(.bottom, 4)
+            .transition(.opacity)
+        }
+    }
+
+    // MARK: - The control deck
+    private var playbackDeck: some View {
+        PlayerDeck(
+            position: position,
+            duration: max(1, duration),
+            buffered: Double(bufferedMs) / 1000,
+            marks: chapters.map(\.seconds),
+            scrubbing: scrubbing,
+            scrubValue: scrubValue,
+            chapter: currentChapterTitle,
+            note: shotNote,
+            sleepSeconds: sleepDeadline == nil ? nil : sleepRemaining,
+            showsRemaining: showRemaining,
+            playing: playing,
+            buffering: buffering && duration > 1 && playerError == nil,
+            speed: speed,
+            hasEpisodes: episodes.count > 1,
+            hasChapters: chapters.count > 1,
+            onSources: pool.count > 1 ? { playNextSource() } : nil,
+            onSeek: { target in
+                position = target
+                player?.seekTo(Int64(target * 1000))
+            },
+            onScrubChange: { editing in
+                scrubbing = editing
+                if !editing {
+                    // Held a moment longer while libmpv catches up.
+                    Task {
+                        try? await Task.sleep(nanoseconds: 700_000_000)
+                        scrubbing = false
+                    }
+                }
+            },
+            onPreview: { target in scrubValue = target },
+            onToggleRemaining: {
+                Haptics.select()
+                showRemaining.toggle()
+            },
+            onPlayPause: {
+                Haptics.tap()
+                playing.toggle()
+                if playing { player?.playPlayback() } else { player?.pausePlayback() }
+            },
+            onBackward: { tapSkip(backward: true) },
+            onForward: { tapSkip(backward: false) },
+            onBackwardLong: { holdSkip(backward: true) },
+            onForwardLong: { holdSkip(backward: false) },
+            onOptions: { openOptions() },
+            onEpisodes: { playerSheet = .episodes },
+            onChapters: {
+                loadTracks()
+                playerSheet = .chapters
+            }
+        ) {
+            moreActions
         }
     }
 
     /// A jump of the length set in Settings → التشغيل, and a press and hold
     /// that takes three of them.
+    // The deck draws these two taps now, through tapSkip and holdSkip above, so
+    // the old pair is switched off instead of drawing a second set of buttons.
+#if false
     private func skipButton(backward: Bool) -> some View {
         Button {
             // A hold has just jumped three steps: this release is the same
@@ -3585,6 +3926,8 @@ struct PlayerScreen: View {
         SkipGlyph.name(backward: backward)
     }
 
+#endif
+
     /// The chapter the film is inside right now, when its own file declares any.
     private var currentChapterTitle: String? {
         let now = scrubbing ? scrubValue : position
@@ -3602,6 +3945,10 @@ struct PlayerScreen: View {
         return false
     }
 
+    // The old row under the picture: its timeline and its six action chips are in
+    // the deck now (PlayerDeck above), so this copy is switched off rather than
+    // drawn a second time beside it.
+#if false
     /// The timeline and the actions that belong to it, drawn straight on the
     /// bottom scrim instead of inside a card, so the film keeps the frame.
     private var timelineControls: some View {
@@ -3757,6 +4104,8 @@ struct PlayerScreen: View {
             .frame(height: 50)
         }
     }
+
+#endif
 
     /// Three taps of one button: point A, point B, then off again.
     private func handleLoop() {
@@ -3935,12 +4284,12 @@ struct PlayerScreen: View {
             .opacity(controlsVisible ? 1 : 0)
             VStack(spacing: 0) {
                 topControls
+                    .padding(.horizontal, PlayerInsets.horizontal)
                 Spacer(minLength: 0)
-                transportControls
-                Spacer(minLength: 0)
-                timelineControls
+                momentChips
+                    .padding(.horizontal, PlayerInsets.horizontal)
+                playbackDeck
             }
-            .padding(.horizontal, PlayerInsets.horizontal)
             .padding(.top, 4)
             .padding(.bottom, 8)
             .opacity(controlsVisible ? 1 : 0)
@@ -5308,21 +5657,6 @@ struct SystemPlayerScreen: View {
                             .lineLimit(1)
                     }
                     Spacer(minLength: 10)
-                    if AVPictureInPictureController.isPictureInPictureSupported() {
-                        // Apple's own bar is turned off, so Picture in Picture
-                        // starts from this button on a layer of the same player.
-                        PlayerTopButton(system: "pip.enter") {
-                            CinemaxPictureInPicture.shared.start()
-                        }
-                    }
-                    PlayerTopButton(system: "slider.horizontal.3") {
-                        showOptions = true
-                    }
-                    if !episodes.isEmpty {
-                        PlayerTopButton(system: "list.bullet") {
-                            sheet = .episodes
-                        }
-                    }
                 }
                 .padding(.horizontal, PlayerInsets.horizontal)
                 .padding(.top, 4)
@@ -5385,6 +5719,10 @@ struct SystemPlayerScreen: View {
             // The transport in the middle, then the timeline on the bottom scrim,
             // drawn the way the libmpv player draws them, so the two screens
             // read as one app rather than two.
+    // The transport that sat in the middle of this screen and the timeline that
+    // sat under it were the second copy of the same buttons: both are off now,
+    // and the deck below draws them once.
+#if false
             VStack {
                 Spacer(minLength: 0)
                 HStack(spacing: 34) {
@@ -5434,6 +5772,8 @@ struct SystemPlayerScreen: View {
             .opacity(controlsVisible && errorText == nil ? 1 : 0)
             .allowsHitTesting(controlsVisible && errorText == nil)
             .animation(.easeInOut(duration: 0.22), value: controlsVisible)
+#endif
+#if false
             VStack(spacing: 12) {
                 CinemaScrubber(
                     value: position,
@@ -5534,6 +5874,83 @@ struct SystemPlayerScreen: View {
             .opacity(controlsVisible && errorText == nil ? 1 : 0)
             .allowsHitTesting(controlsVisible && errorText == nil)
             .animation(.easeInOut(duration: 0.22), value: controlsVisible)
+#endif
+            // The same deck the libmpv player wears, so both engines read as
+            // one app: the top edge is the way out and the title, everything a
+            // viewer taps lives here and nowhere else.
+            if errorText == nil {
+                PlayerDeck(
+                    position: position,
+                    duration: max(1, duration),
+                    buffered: Double(bufferedMs) / 1000,
+                    scrubbing: scrubbing,
+                    scrubValue: scrubValue,
+                    note: nextNote,
+                    showsRemaining: showRemaining,
+                    playing: isPlaying,
+                    speed: speed,
+                    hasEpisodes: !episodes.isEmpty,
+                    onPictureInPicture: AVPictureInPictureController.isPictureInPictureSupported()
+                        ? { CinemaxPictureInPicture.shared.start() }
+                        : nil,
+                    onSeek: { target in
+                        position = target
+                        player.seek(
+                            to: CMTime(value: CMTimeValue(target * 1000), timescale: 1000)
+                        )
+                    },
+                    onScrubChange: { editing in
+                        scrubbing = editing
+                        if !editing {
+                            Task {
+                                try? await Task.sleep(nanoseconds: 700_000_000)
+                                scrubbing = false
+                            }
+                        }
+                    },
+                    onPreview: { target in scrubValue = target },
+                    onToggleRemaining: {
+                        Haptics.select()
+                        showRemaining.toggle()
+                    },
+                    onPlayPause: {
+                        Haptics.tap()
+                        if player.rate > 0 { player.pause() } else { player.play() }
+                    },
+                    onBackward: {
+                        Haptics.tap()
+                        jump(by: -Double(CinemaxPrefs.seekSeconds))
+                    },
+                    onForward: {
+                        Haptics.tap()
+                        jump(by: Double(CinemaxPrefs.seekSeconds))
+                    },
+                    onOptions: { showOptions = true },
+                    onEpisodes: { sheet = .episodes }
+                ) {
+                    if let next = upNext {
+                        Button {
+                            roll(to: next)
+                        } label: {
+                            Label("الحلقة التالية", systemImage: "forward.end.fill")
+                        }
+                    }
+                    Button {
+                        buildCard()
+                    } label: {
+                        Label("بطاقة المشاركة", systemImage: "square.and.arrow.up")
+                    }
+                    Button {
+                        showOptions = true
+                    } label: {
+                        Label("خيارات المشغل", systemImage: "slider.horizontal.3")
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .opacity(controlsVisible ? 1 : 0)
+                .allowsHitTesting(controlsVisible)
+                .animation(.easeInOut(duration: 0.22), value: controlsVisible)
+            }
             if showOptions {
                 SystemOptionsSheet(
                     title: stageTitle,
