@@ -2724,7 +2724,7 @@ struct CinematicHomeView: View {
                 Text("الرئيسية")
                     .font(.system(size: 34, weight: .heavy))
                     .foregroundStyle(.white)
-                Text(CinemaxPrefs.lastRefreshLabel + " · " + "\(model.shelves.reduce(0) { $0 + $1.items.count }) عنوانًا")
+                Text(CinemaxPrefs.lastRefreshLabel + " · " + "\(Set(model.shelves.flatMap(\.items).map(\.id)).count) عنوانًا")
                     .font(.system(size: 11))
                     .foregroundStyle(CinemaTheme.muted)
             }
