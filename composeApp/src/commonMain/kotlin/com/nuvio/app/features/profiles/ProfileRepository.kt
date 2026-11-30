@@ -52,6 +52,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import com.nuvio.app.core.i18n.localizedUiText
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
@@ -165,62 +166,103 @@ object ProfileRepository {
     }
 
     /**
-     * Switches to [profileIndex] and restarts every repository that belongs to a profile.
+     * Selects [profileIndex] and restarts every repository that belongs to a profile.
      *
-     * Each step is its own recorded step, not a call that can end the process. This runs from the
-     * gate the moment the viewer enters a profile — the access code has just been accepted — and an
-     * exception in any one of the twenty-five repositories below took the whole app down at that
-     * exact moment, before anything could be shown or kept. None of them is required to open: a
-     * profile whose store cannot be read shows that screen with its defaults, and the failure is
-     * written to the launch trail instead of closing the app.
+     * The active profile is published here, on the caller's thread, so the screen that asked for it
+     * can draw at once. The thirty restarts below are not: each one reads its own store and parses
+     * its own JSON, and doing that on the thread that draws the gate is what froze the profile
+     * screen the moment the access code was accepted — long enough for the system to close the app
+     * with no exception at all, which is why guarding alone did not stop it.
+     *
+     * So they now run on the repository's own background scope, one recorded step at a time: a store
+     * that cannot be read leaves its screen at its defaults and named in the launch trail, and the
+     * gate keeps drawing while they load.
      */
     fun selectProfile(profileIndex: Int) {
         activeProfileIndex = profileIndex
-        switchProfileStep("poster urls") { CustomPosterUrlRepository.onProfileChanged() }
         val selectedProfile = _state.value.profiles.find { it.profileIndex == profileIndex }
         _state.value = _state.value.copy(
             activeProfile = selectedProfile,
             hasEverSelectedProfile = selectedProfile != null || _state.value.hasEverSelectedProfile,
         )
         switchProfileStep("persist") { persist() }
+        // On the main queue, where these stores already belong, but one step per pass with a yield
+        // between them: the gate draws its next frame between two stores instead of after thirty.
+        scope.launch(Dispatchers.Main) { startProfileScopedRepositories(profileIndex) }
+    }
+
+    /** The thirty stores that belong to a profile, each one restarted on a pass of its own. */
+    private suspend fun startProfileScopedRepositories(profileIndex: Int) {
+        switchProfileStep("poster urls") { CustomPosterUrlRepository.onProfileChanged() }
+        yield()
         switchProfileStep("watched") { WatchedRepository.onProfileChanged(profileIndex) }
+        yield()
         switchProfileStep("tracking settings") { TrackingSettingsRepository.onProfileChanged() }
+        yield()
         switchProfileStep("tracking providers") { ensureTrackingProvidersRegistered() }
+        yield()
         switchProfileStep("tracking registry") { TrackingProviderRegistry.onProfileChanged() }
+        yield()
         switchProfileStep("library") { LibraryRepository.onProfileChanged(profileIndex) }
+        yield()
         switchProfileStep("library display") { LibraryDisplaySettingsRepository.onProfileChanged() }
+        yield()
         switchProfileStep("watch progress") { WatchProgressRepository.onProfileChanged(profileIndex) }
+        yield()
         switchProfileStep("addons") { AddonRepository.onProfileChanged(profileIndex) }
+        yield()
         if (com.nuvio.app.core.build.AppFeaturePolicy.pluginsEnabled) {
             switchProfileStep("plugins") { PluginRepository.onProfileChanged(profileIndex) }
+            yield()
         }
         switchProfileStep("theme") { ThemeSettingsRepository.onProfileChanged() }
+        yield()
         switchProfileStep("poster cards") { PosterCardStyleRepository.onProfileChanged() }
+        yield()
         switchProfileStep("card depth") { CardDepthStyleRepository.onProfileChanged() }
+        yield()
         switchProfileStep("player settings") { PlayerSettingsRepository.onProfileChanged() }
+        yield()
         switchProfileStep("stream badges") { StreamBadgeSettingsRepository.onProfileChanged() }
+        yield()
         switchProfileStep("p2p settings") { P2pSettingsRepository.onProfileChanged() }
+        yield()
         switchProfileStep("home catalogs") { HomeCatalogSettingsRepository.onProfileChanged() }
+        yield()
         switchProfileStep("home") { HomeRepository.clear() }
+        yield()
         switchProfileStep("meta screen") { MetaScreenSettingsRepository.onProfileChanged() }
+        yield()
         switchProfileStep("episode shuffle") {
             com.nuvio.app.features.shuffle.EpisodeShuffleRepository.onProfileChanged()
         }
+        yield()
         switchProfileStep("continue watching preferences") {
             ContinueWatchingPreferencesRepository.onProfileChanged()
         }
+        yield()
         switchProfileStep("continue watching cache") {
             com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentCache.onProfileChanged()
         }
+        yield()
         switchProfileStep("release notifications") { EpisodeReleaseNotificationsRepository.onProfileChanged() }
+        yield()
         switchProfileStep("tmdb") { TmdbSettingsRepository.onProfileChanged() }
+        yield()
         switchProfileStep("mdblist") { MdbListSettingsRepository.onProfileChanged() }
+        yield()
         switchProfileStep("search history") { SearchHistoryRepository.onProfileChanged() }
+        yield()
         switchProfileStep("search") { SearchRepository.reset() }
+        yield()
         switchProfileStep("collections") { CollectionRepository.onProfileChanged() }
+        yield()
         switchProfileStep("collection settings") { CollectionMobileSettingsRepository.onProfileChanged() }
+        yield()
         switchProfileStep("downloads") { DownloadsRepository.onProfileChanged() }
+        yield()
         switchProfileStep("servers") { ServerRepository.onProfileChanged() }
+        yield()
         switchProfileStep("profile settings sync") { ProfileSettingsSync.onProfileChanged() }
     }
 

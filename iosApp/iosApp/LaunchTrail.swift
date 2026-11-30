@@ -37,6 +37,25 @@ enum LaunchTrail {
         append("swift: init")
     }
 
+    /// Records an Objective-C exception, which the Kotlin hook cannot see.
+    ///
+    /// A UIKit or Foundation crash — a notification centre that refuses a request, a session that is
+    /// already registered, a file manager that throws — is not a Kotlin exception: the Kotlin hook
+    /// never runs for it, the trail stopped at its last stage, and the cause stayed a guess. This
+    /// writes the name, the reason and the backtrace to the same file and to the defaults the app
+    /// reads, so the next launch can show what ended the previous one.
+    static func installExceptionHandler() {
+        NSSetUncaughtExceptionHandler { exception in
+            var lines = ["", "— uncaught exception —"]
+            lines.append("name: \(exception.name.rawValue)")
+            lines.append("reason: \(exception.reason ?? "none")")
+            lines.append(contentsOf: exception.callStackSymbols)
+            let text = lines.joined(separator: "\n")
+            LaunchTrail.append(text)
+            UserDefaults.standard.set(String(text.prefix(8_000)), forKey: "raif.diagnostics.crash")
+        }
+    }
+
     static func append(_ line: String) {
         guard let url = fileURL else { return }
         let existing = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
