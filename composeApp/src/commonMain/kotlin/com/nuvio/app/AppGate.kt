@@ -104,15 +104,15 @@ internal fun AppGate(
 
     LaunchedEffect(Unit) {
         if (!ownsAppRuntime) return@LaunchedEffect
-        AuthRepository.initialize()
+        recordLaunchStep("auth", runCatching { AuthRepository.initialize() }.exceptionOrNull())
     }
 
     LaunchedEffect(Unit) {
         if (!ownsAppRuntime) return@LaunchedEffect
-        NetworkStatusRepository.ensureStarted()
-        MemberAccessRepository.ensureStarted()
-        ProfileRepository.loadCachedProfiles()
-        AvatarRepository.fetchAvatars()
+        recordLaunchStep("network", runCatching { NetworkStatusRepository.ensureStarted() }.exceptionOrNull())
+        recordLaunchStep("member", runCatching { MemberAccessRepository.ensureStarted() }.exceptionOrNull())
+        recordLaunchStep("profiles", runCatching { ProfileRepository.loadCachedProfiles() }.exceptionOrNull())
+        recordLaunchStep("avatars", runCatching { AvatarRepository.fetchAvatars() }.exceptionOrNull())
     }
 
     val authState by AuthRepository.state.collectAsStateWithLifecycle()
@@ -125,7 +125,10 @@ internal fun AppGate(
 
     LaunchedEffect(authState) {
         if (!ownsAppRuntime) return@LaunchedEffect
-        DeviceSessionRegistration.registerIfAuthenticated(force = true)
+        recordLaunchStep(
+            "device session",
+            runCatching { DeviceSessionRegistration.registerIfAuthenticated(force = true) }.exceptionOrNull(),
+        )
     }
 
     LaunchedEffect(
@@ -596,4 +599,22 @@ internal fun AppGate(
 
         LaunchDiagnosticsBanner()
     }
+}
+
+
+/**
+ * Records a launch step that failed instead of letting it end the process.
+ *
+ * The gate is the first screen a launch draws, so a step that throws there takes the whole app down:
+ * the viewer sees it close, nothing is shown, and nothing is left that anyone can read. Each step is
+ * an optional service — auth, network status, membership, cached profiles, avatars, the device session
+ * — and the gate draws from its own defaults without any of them, so a failure is written to the
+ * launch trail while the gate still opens. The trail is written by this launch and copied into the
+ * app's Documents folder by the next one, where the Files app can read it even if the app closes.
+ */
+private fun recordLaunchStep(step: String, failure: Throwable?) {
+    if (failure == null) return
+    LaunchDiagnostics.recordCrashText(
+        "launch step '$step' failed: ${failure::class.simpleName}: ${failure.message}",
+    )
 }

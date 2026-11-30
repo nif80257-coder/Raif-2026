@@ -96,7 +96,9 @@ internal fun AppEnvironment(content: @Composable () -> Unit) {
         }
     }
     val selectedTheme by remember {
-        ThemeSettingsRepository.ensureLoaded()
+        // A theme that cannot be read is the default theme, not a launch that ends: this runs while
+        // the first frame is composed, so a throw here closes the app before anything is drawn.
+        runCatching { ThemeSettingsRepository.ensureLoaded() }
         ThemeSettingsRepository.selectedTheme
     }.collectAsStateWithLifecycle()
     val amoledEnabled by remember {
