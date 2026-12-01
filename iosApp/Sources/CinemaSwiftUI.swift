@@ -19028,6 +19028,8 @@ struct ShelfGridScreen: View {
     @State private var items: [CinemaItem] = []
     @State private var genres: [String] = []
     @State private var genre: String?
+    /// The year the viewer picked, or nothing for every year on screen.
+    @State private var year: Int?
     @State private var loadingMore = false
     @State private var exhausted = false
     /// The skip the next page is asked at, counted the way the addon counts it.
@@ -19053,8 +19055,30 @@ struct ShelfGridScreen: View {
 
     private var visible: [CinemaItem] {
         let text = query.trimmingCharacters(in: .whitespaces)
-        guard !text.isEmpty else { return items }
-        return items.filter { $0.name.localizedStandardContains(text) }
+        return items.filter { item in
+            (text.isEmpty || item.name.localizedStandardContains(text))
+                && (activeYear == nil || Self.year(of: item) == activeYear)
+        }
+    }
+
+    /// The years the rows on screen state, newest first. A row with no date on it
+    /// is left out rather than guessed at.
+    private var years: [Int] {
+        Set(items.compactMap(Self.year(of:))).sorted(by: >).prefix(8).map { $0 }
+    }
+
+    /// The year in force. A year no row states any more — the genre changed, or a
+    /// refresh brought a different page — is dropped instead of emptying the grid.
+    private var activeYear: Int? {
+        guard let year, years.contains(year) else { return nil }
+        return year
+    }
+
+    /// The year one catalogue row states: "2019", "2019–2021" and "2019-05-01"
+    /// all answer 2019, and a row that states nothing answers nothing.
+    private static func year(of item: CinemaItem) -> Int? {
+        guard let info = item.releaseInfo, let value = Int(info.prefix(4)) else { return nil }
+        return (1900...2100).contains(value) ? value : nil
     }
 
     private var columns: [GridItem] {
@@ -19092,6 +19116,12 @@ struct ShelfGridScreen: View {
                             }
                             .padding(.horizontal, 20)
                         }
+                    }
+
+                    // The years the rows on screen carry, so a shelf is browsed by
+                    // year from what already arrived instead of asking for a page.
+                    if !years.isEmpty {
+                        yearRow
                     }
 
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
@@ -19192,6 +19222,38 @@ struct ShelfGridScreen: View {
         }
         .preferredColorScheme(.dark)
         .sheet(item: $listItem) { ListsPickerSheet(item: $0) }
+    }
+
+    /// The years the rows on screen carry, so a shelf can be browsed by year the
+    /// way it is browsed by genre, from what already arrived rather than asking
+    /// the addon for another page.
+    private var yearRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                yearChip("كل السنوات", nil)
+                ForEach(years, id: \.self) { value in
+                    yearChip(String(value), value)
+                }
+            }
+            .padding(.horizontal, 20)
+        }
+    }
+
+    private func yearChip(_ title: String, _ value: Int?) -> some View {
+        Button {
+            Haptics.select()
+            year = value
+        } label: {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(activeYear == value ? .black : .white)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background {
+                    Capsule().fill(activeYear == value ? CinemaTheme.accent : Color.white.opacity(0.08))
+                }
+        }
+        .buttonStyle(.plain)
     }
 
     private func genreChip(_ title: String, _ value: String?) -> some View {
