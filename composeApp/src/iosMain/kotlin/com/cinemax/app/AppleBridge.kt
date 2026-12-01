@@ -38,6 +38,7 @@ import kotlinx.datetime.Clock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
@@ -134,6 +135,15 @@ data class AppleDetail(
  * budget of one fetch rather than the set that is ever asked.
  */
 private const val MAX_PROVIDERS_PER_FETCH = 20
+
+/** How long TMDB has to answer with a title's Arabic summary and credits. */
+private const val TMDB_BUDGET_MS = 8_000L
+
+/** How long a person's page has to answer before it says it could not. */
+private const val PERSON_BUDGET_MS = 12_000L
+
+/** How many titles one person's page lists at most. */
+private const val PERSON_LIMIT = 40
 
 /** Where the next fetch starts in the provider list, so every one gets a turn. */
 private const val PROVIDER_ROTATION_KEY = "cinemax.providerRotation"
@@ -261,7 +271,9 @@ class CinemaxAppleBridge {
             "tv/popular" to "مسلسلات شائعة",
             "discover/movie?with_original_language=ar&sort_by=popularity.desc" to "سينما عربية",
             "movie/top_rated" to "أعلى تقييمًا",
-            "movie/upcoming" to "قريبًا"
+            "movie/upcoming" to "قريبًا",
+            "tv/on_the_air" to "تُعرض الآن",
+            "discover/movie?with_origin_country=EG&sort_by=popularity.desc" to "سينما مصرية"
         )
         return coroutineScope {
             rows.map { (path, title) ->
@@ -312,6 +324,227 @@ class CinemaxAppleBridge {
                 overview = overview?.takeIf { it.isNotBlank() }
             )
         }
+    }
+
+    /** What TMDB adds to a title an addon answered in English. */
+    private data class AppleExtras(
+        val poster: String? = null,
+        val background: String? = null,
+        val overview: String? = null,
+        val rating: String? = null,
+        val releaseInfo: String? = null,
+        val genres: List<String> = emptyList(),
+        val runtime: String? = null,
+        val director: List<String> = emptyList(),
+        val cast: List<String> = emptyList()
+    )
+
+    /**
+     * The Arabic summary, rating, genres, runtime and credits TMDB holds for an
+     * addon title. An addon answers an IMDb id and English words; this is the same
+     * title read from TMDB, asked for only when a free key is set, and it answers
+     * nothing at all when TMDB cannot place the title.
+     */
+    private suspend fun tmdbExtras(itemId: String, type: String, name: String): AppleExtras? {
+        val key = nuvioStore.loadTmdbApiKey()
+        if (key.isBlank()) return null
+        val kind = if (type == "series") "tv" else "movie"
+        val id = try {
+            tmdbIdFor(itemId, type, name, key)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Throwable) {
+            null
+        } ?: return null
+        val body = try {
+            withTimeoutOrNull(TMDB_BUDGET_MS) {
+                tmdbHttp.get(
+                    "https://api.themoviedb.org/3/$kind/$id?language=ar" +
+                        "&append_to_response=credits&api_key=$key"
+                ).bodyAsText()
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Throwable) {
+            null
+        } ?: return null
+        val obj = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull() ?: return null
+        val isMovie = kind == "movie"
+        val poster = (obj["poster_path"] as? JsonPrimitive)?.content
+        val backdrop = (obj["backdrop_path"] as? JsonPrimitive)?.content
+        val rating = (obj["vote_average"] as? JsonPrimitive)?.doubleOrNull
+        val date = (obj[if (isMovie) "release_date" else "first_air_date"] as? JsonPrimitive)?.content
+        val minutes = (obj["runtime"] as? JsonPrimitive)?.intOrNull
+            ?: (obj["episode_run_time"] as? JsonArray)?.firstOrNull()
+                ?.let { (it as? JsonPrimitive)?.intOrNull }
+        val credits = obj["credits"] as? JsonObject
+        val names = (credits?.get("cast") as? JsonArray)?.mapNotNull { element ->
+            ((element as? JsonObject)?.get("name") as? JsonPrimitive)?.content
+        }?.distinct()?.take(8).orEmpty()
+        val creators = (obj["created_by"] as? JsonArray)?.mapNotNull { element ->
+            ((element as? JsonObject)?.get("name") as? JsonPrimitive)?.content
+        }.orEmpty()
+        val crew = (credits?.get("crew") as? JsonArray)?.mapNotNull { element ->
+            val entry = element as? JsonObject ?: return@mapNotNull null
+            val job = (entry["job"] as? JsonPrimitive)?.content
+            if (job != "Director" && job != "Creator") return@mapNotNull null
+            (entry["name"] as? JsonPrimitive)?.content
+        }.orEmpty()
+        return AppleExtras(
+            poster = poster?.let { "https://image.tmdb.org/t/p/w500$it" },
+            background = (backdrop ?: poster)?.let { "https://image.tmdb.org/t/p/w780$it" },
+            overview = (obj["overview"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() },
+            rating = if (rating != null && rating > 0.0) {
+                ((rating * 10).toInt() / 10.0).toString()
+            } else {
+                null
+            },
+            releaseInfo = date?.take(4),
+            genres = (obj["genres"] as? JsonArray)?.mapNotNull { element ->
+                ((element as? JsonObject)?.get("name") as? JsonPrimitive)?.content
+            }.orEmpty(),
+            runtime = minutes?.let { "$it دقيقة" },
+            director = (creators + crew).distinct().take(3),
+            cast = names
+        )
+    }
+
+    /** The TMDB id of an addon title: stated, resolved from IMDb, or found by name. */
+    private suspend fun tmdbIdFor(itemId: String, type: String, name: String, key: String): String? {
+        if (itemId.startsWith("tmdb:")) {
+            return itemId.split(":").getOrNull(1)?.takeIf { it.isNotBlank() }
+        }
+        if (itemId.startsWith("tt")) {
+            val resolved = try {
+                tmdbResolver.request(itemId, type, null, null).tmdbId
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Throwable) {
+                null
+            }
+            if (resolved != null && resolved.isNotEmpty() && resolved.all { it.isDigit() }) {
+                return resolved
+            }
+        }
+        return resolveTmdbIdByTitle(name, if (type == "series") "tv" else "movie", key)
+    }
+
+    /**
+     * The summary the page shows: the addon's own words whenever it wrote them in
+     * Arabic, and the Arabic TMDB one when the addon answered in Latin script.
+     */
+    private fun arabicFirst(addon: String?, tmdb: String?): String? {
+        val mine = addon?.takeIf { it.isNotBlank() }
+        val theirs = tmdb?.takeIf { it.isNotBlank() }
+        if (theirs == null) return mine
+        if (mine == null) return theirs
+        return if (hasArabic(mine) || !hasArabic(theirs)) mine else theirs
+    }
+
+    private fun hasArabic(text: String): Boolean = text.any { it in '\u0600'..'\u06FF' }
+
+    /**
+     * A person's page: the titles TMDB credits them with. An addon only gives a
+     * name, so the person is found by that name first, and a name TMDB knows
+     * nothing about says so instead of opening an empty page.
+     */
+    fun loadPerson(name: String, onDone: (String) -> Unit, onError: (String) -> Unit) {
+        scope.launch {
+            val shelves = try {
+                withTimeoutOrNull(PERSON_BUDGET_MS) { personShelves(name) } ?: emptyList()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                onError(error.message ?: "تعذر تحميل صفحة الشخص")
+                return@launch
+            }
+            if (shelves.isEmpty()) {
+                onError("لا أعمال لهذا الاسم في TMDB")
+            } else {
+                onDone(json.encodeToString(AppleShelves(shelves)))
+            }
+        }
+    }
+
+    private suspend fun personShelves(name: String): List<AppleShelf> {
+        val key = nuvioStore.loadTmdbApiKey()
+        if (key.isBlank()) return emptyList()
+        val query = name.trim().encodeURLParameter()
+        if (query.isEmpty()) return emptyList()
+        val searchBody = try {
+            tmdbHttp.get(
+                "https://api.themoviedb.org/3/search/person?language=ar&api_key=$key&query=$query"
+            ).bodyAsText()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Throwable) {
+            return emptyList()
+        }
+        val results = runCatching {
+            json.parseToJsonElement(searchBody).jsonObject["results"] as? JsonArray
+        }.getOrNull() ?: return emptyList()
+        // Acting and direction are the two the app talks about; a same-named
+        // writer or producer would open the wrong page.
+        val people = results.mapNotNull { it as? JsonObject }
+        val person = people.firstOrNull { entry ->
+            val department = (entry["known_for_department"] as? JsonPrimitive)?.content
+            department == "Acting" || department == "Directing"
+        } ?: people.firstOrNull() ?: return emptyList()
+        val id = (person["id"] as? JsonPrimitive)?.content ?: return emptyList()
+        val displayName = (person["name"] as? JsonPrimitive)?.content
+            ?.takeIf { it.isNotBlank() } ?: name
+        val creditsBody = try {
+            tmdbHttp.get(
+                "https://api.themoviedb.org/3/person/$id/combined_credits" +
+                    "?language=ar&api_key=$key"
+            ).bodyAsText()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Throwable) {
+            return emptyList()
+        }
+        val credits = runCatching {
+            json.parseToJsonElement(creditsBody).jsonObject
+        }.getOrNull() ?: return emptyList()
+        val entries = ((credits["cast"] as? JsonArray).orEmpty() +
+            (credits["crew"] as? JsonArray).orEmpty())
+            .mapNotNull { it as? JsonObject }
+            .sortedByDescending { (it["popularity"] as? JsonPrimitive)?.doubleOrNull ?: 0.0 }
+        val seen = mutableSetOf<String>()
+        val items = mutableListOf<AppleItem>()
+        for (entry in entries) {
+            val item = personShelfItem(entry) ?: continue
+            if (!seen.add(item.id)) continue
+            items += item
+            if (items.size >= PERSON_LIMIT) break
+        }
+        if (items.isEmpty()) return emptyList()
+        return listOf(AppleShelf("person:$id", displayName, items))
+    }
+
+    /** One credit of a person as a catalogue row, so the page opens its own. */
+    private fun personShelfItem(entry: JsonObject): AppleItem? {
+        val id = (entry["id"] as? JsonPrimitive)?.content ?: return null
+        val mediaType = (entry["media_type"] as? JsonPrimitive)?.content ?: return null
+        if (mediaType != "movie" && mediaType != "tv") return null
+        val isMovie = mediaType == "movie"
+        val name = (entry[if (isMovie) "title" else "name"] as? JsonPrimitive)?.content
+            ?.takeIf { it.isNotBlank() } ?: return null
+        val poster = (entry["poster_path"] as? JsonPrimitive)?.content
+        val rating = (entry["vote_average"] as? JsonPrimitive)?.doubleOrNull
+        val date = (entry[if (isMovie) "release_date" else "first_air_date"] as? JsonPrimitive)?.content
+        return AppleItem(
+            id = "tmdb:$id:" + if (isMovie) "movie" else "series",
+            type = if (isMovie) "movie" else "series",
+            name = name,
+            poster = poster?.let { "https://image.tmdb.org/t/p/w500$it" },
+            releaseInfo = date?.take(4),
+            rating = if (rating != null && rating > 0.0) {
+                ((rating * 10).toInt() / 10.0).toString()
+            } else {
+                null
+            }
+        )
     }
 
     /**
@@ -665,21 +898,32 @@ class CinemaxAppleBridge {
                             overview = video.overview ?: video.title
                         )
                     }
+                // An addon answers an IMDb id and English words; TMDB holds the
+                // Arabic summary, the rating and the credits, so the page is filled
+                // from it where the addon left a gap — the addon's own words are
+                // never overwritten by it. A page the addon already wrote in Arabic,
+                // with a rating and a cast, is not asked about at all.
+                val needsTmdb = loaded.description.isNullOrBlank() ||
+                    !hasArabic(loaded.description.orEmpty()) ||
+                    loaded.imdbRating.isNullOrBlank() ||
+                    loaded.cast.isEmpty() ||
+                    loaded.genres.isEmpty()
+                val extras = if (needsTmdb) tmdbExtras(loaded.id, loaded.type, loaded.name) else null
                 val detail = AppleDetail(
                     item = AppleItem(
                         id = loaded.id,
                         type = loaded.type,
                         name = loaded.name,
-                        poster = loaded.poster,
-                        background = loaded.background,
-                        releaseInfo = loaded.releaseInfo,
-                        rating = loaded.imdbRating,
-                        overview = loaded.description
+                        poster = loaded.poster ?: extras?.poster,
+                        background = loaded.background ?: extras?.background,
+                        releaseInfo = loaded.releaseInfo ?: extras?.releaseInfo,
+                        rating = loaded.imdbRating ?: extras?.rating,
+                        overview = arabicFirst(loaded.description, extras?.overview)
                     ),
-                    genres = loaded.genres,
-                    runtime = loaded.runtime,
-                    director = loaded.director,
-                    cast = loaded.cast,
+                    genres = loaded.genres.ifEmpty { extras?.genres.orEmpty() },
+                    runtime = loaded.runtime ?: extras?.runtime,
+                    director = loaded.director.ifEmpty { extras?.director.orEmpty() },
+                    cast = loaded.cast.ifEmpty { extras?.cast.orEmpty() },
                     seasons = seasons,
                     episodes = episodes,
                     trailers = loaded.trailers

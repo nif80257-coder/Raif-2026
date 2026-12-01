@@ -750,6 +750,25 @@ final class CinemaAPI {
         }
     }
 
+    /// A person's page: the titles TMDB credits them with. An addon only carries
+    /// the name, so the person is found by that name before their page opens.
+    func person(named name: String) async throws -> [Shelf] {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[Shelf], Error>) in
+            let once = CinemaOnce()
+            bridge.loadPerson(name: name, onDone: { json in
+                guard once.claim() else { return }
+                do {
+                    continuation.resume(returning: try self.decode(ShelvesPayload.self, json).shelves)
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }, onError: { message in
+                guard once.claim() else { return }
+                continuation.resume(throwing: CinemaError(message: message))
+            })
+        }
+    }
+
     func streams(for id: String, type: String) async throws -> [StreamChoice] {
         try await streamsReport(for: id, type: type).streams
     }
@@ -7367,6 +7386,8 @@ enum DetailSheet: Identifiable {
     case web(URL)
     /// A card drawn in the app, shown in the share sheet.
     case card(UIImage)
+    /// A person from the cast list, opened by the name an addon gave for them.
+    case person(String)
 
     var id: String {
         switch self {
@@ -7374,6 +7395,7 @@ enum DetailSheet: Identifiable {
         case .lists(let item): return "lists:" + item.id
         case .web(let url): return "web:" + url.absoluteString
         case .card: return "card"
+        case .person(let name): return "person:" + name
         }
     }
 }
@@ -7640,6 +7662,8 @@ struct DetailView: View {
                     .ignoresSafeArea()
             case .card(let image):
                 ShareSheet(items: [image])
+            case .person(let name):
+                CinemaPersonScreen(name: name)
             }
         }
     }
@@ -7867,12 +7891,19 @@ struct DetailView: View {
                         ForEach(cast.prefix(8), id: \.self) { person in
                             Button {
                                 Haptics.select()
-                                UIPasteboard.general.string = person
-                                copied = "نُسخ \(person)"
+                                detailSheet = .person(person)
                             } label: {
                                 CinemaPill(text: person, tint: .white)
                             }
                             .buttonStyle(.plain)
+                            .contextMenu {
+                                Button {
+                                    UIPasteboard.general.string = person
+                                    copied = "نُسخ \(person)"
+                                } label: {
+                                    Label("انسخ الاسم", systemImage: "doc.on.doc")
+                                }
+                            }
                         }
                     }
                 }
@@ -19521,6 +19552,135 @@ struct ShelfGridScreen: View {
     }
 }
 
+
+// MARK: - Person
+
+/// A person's page, opened from a name in a title's cast list: the films and
+/// series TMDB credits them with. An addon carries only the name, so the page is
+/// found by that name, and a name TMDB knows nothing under says so plainly
+/// instead of opening an empty grid.
+struct CinemaPersonScreen: View {
+    let name: String
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var items: [CinemaItem] = []
+    /// The name TMDB spells, which is what the page is titled with once known.
+    @State private var title: String
+    @State private var loading = true
+    @State private var failure: String?
+    @State private var detailItem: CinemaItem?
+
+    init(name: String) {
+        self.name = name
+        _title = State(initialValue: name)
+    }
+
+    private var columns: [GridItem] {
+        [GridItem(.adaptive(minimum: CinemaxPrefs.posterMinWidth), spacing: 12)]
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(title)
+                            .font(.system(size: 26, weight: .heavy))
+                            .foregroundStyle(.white)
+                        if !items.isEmpty {
+                            Text("\(items.count) عملًا")
+                                .font(.system(size: 12))
+                                .foregroundStyle(CinemaTheme.muted)
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 6)
+
+                    if loading && items.isEmpty {
+                        HStack(spacing: 8) {
+                            ProgressView().tint(CinemaTheme.accent)
+                            Text("جارٍ التحميل…")
+                                .font(.system(size: 12))
+                                .foregroundStyle(CinemaTheme.muted)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 40)
+                    }
+
+                    if let failure, !loading {
+                        VStack(spacing: 10) {
+                            Text(failure)
+                                .font(.system(size: 13))
+                                .foregroundStyle(CinemaTheme.muted)
+                                .multilineTextAlignment(.center)
+                            Button {
+                                Haptics.select()
+                                Task { await load() }
+                            } label: {
+                                Text("أعد المحاولة")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.black)
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 8)
+                                    .background(CinemaTheme.accent, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 30)
+                        .padding(.top, 40)
+                    }
+
+                    if !items.isEmpty {
+                        LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
+                            ForEach(items) { entry in
+                                PosterCard(
+                                    item: entry,
+                                    width: CinemaxPrefs.posterMinWidth,
+                                    saved: HomeModel.shared.favorites.contains(entry.id),
+                                    onOpen: { detailItem = entry }
+                                )
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                    }
+
+                    Spacer(minLength: 40)
+                }
+            }
+            .background(CinemaTheme.canvas.ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
+            .refreshable { await load() }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("تم") { dismiss() }
+                        .foregroundStyle(CinemaTheme.accent)
+                }
+            }
+            .task {
+                if items.isEmpty { await load() }
+            }
+            .fullScreenCover(item: $detailItem) { entry in
+                DetailView(item: entry)
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private func load() async {
+        loading = true
+        failure = nil
+        do {
+            let shelves = try await CinemaAPI.shared.person(named: name)
+            items = shelves.flatMap(\.items)
+            if let spelled = shelves.first?.title, !spelled.isEmpty { title = spelled }
+            if items.isEmpty { failure = "لا أعمال لهذا الاسم في TMDB" }
+        } catch let error {
+            failure = error.localizedDescription
+        }
+        loading = false
+    }
+}
 
 // MARK: - My lists
 
