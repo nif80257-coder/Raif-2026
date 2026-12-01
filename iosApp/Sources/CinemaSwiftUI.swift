@@ -10783,6 +10783,199 @@ final class CinemaNavigator: ObservableObject {
     @Published var tab: Int?
 }
 
+/// One title's share of the time watched on this device.
+private struct WatchedTitle: Identifiable {
+    let item: CinemaItem
+    let hours: Double
+
+    var id: String { item.id }
+}
+
+/// What this phone watched, counted from the progress it already keeps: the hours,
+/// the split between films and series, and the titles that took the most time. No
+/// account stands behind it and nothing is uploaded — the numbers are read from the
+/// positions saved on this device, so a title left half watched counts as half.
+struct WatchStatsScreen: View {
+    @ObservedObject private var library = LibraryModel.shared
+
+    private var watched: [ProgressItem] {
+        library.progress.filter { $0.durationMillis > 0 && $0.positionMillis > 0 }
+    }
+
+    private var hours: Double { hours(of: watched) }
+
+    private var films: [ProgressItem] { watched.filter { $0.item.type != "series" } }
+
+    private var episodes: [ProgressItem] { watched.filter { $0.item.type == "series" } }
+
+    /// One row per title: a series with six episodes is still one thing watched,
+    /// and its episodes are counted apart.
+    private var titles: Int { Set(watched.map { $0.item.id }).count }
+
+    private var episodeCount: Int {
+        Set(episodes.filter { $0.episodeLabel != nil }.map(\.id)).count
+    }
+
+    private var top: [WatchedTitle] {
+        var totals: [String: (item: CinemaItem, millis: Int64)] = [:]
+        for entry in watched {
+            let watchedMs = min(entry.positionMillis, entry.durationMillis)
+            if var current = totals[entry.item.id] {
+                current.millis += watchedMs
+                totals[entry.item.id] = current
+            } else {
+                totals[entry.item.id] = (entry.item, watchedMs)
+            }
+        }
+        return totals.values
+            .map { WatchedTitle(item: $0.item, hours: Double($0.millis) / 3_600_000) }
+            .sorted { $0.hours > $1.hours }
+            .prefix(6)
+            .map { $0 }
+    }
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 18) {
+                if watched.isEmpty {
+                    empty
+                } else {
+                    numbers
+                    split
+                    ranking
+                }
+                Text("كل ما هنا محسوب من سجل هذا الجهاز: لا حساب، ولا رفع، ولا خدمة خارجية.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(CinemaTheme.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(20)
+        }
+        .background(CinemaTheme.canvas.ignoresSafeArea())
+        .navigationTitle("إحصاءات المشاهدة")
+        .navigationBarTitleDisplayMode(.inline)
+        .preferredColorScheme(.dark)
+        .task {
+            if library.progress.isEmpty { await library.load() }
+        }
+    }
+
+    private var empty: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("لا يوجد ما شوهد على هذا الجهاز بعد.")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white)
+            Text("افتح فيلمًا واتركه قليلًا ثم عد: الساعات هنا تُحسب من موضعك في كل عنوان.")
+                .font(.system(size: 12))
+                .foregroundStyle(CinemaTheme.muted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(CinemaTheme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private var numbers: some View {
+        HStack(spacing: 10) {
+            tile(label: "ساعة", value: hoursLabel(hours))
+            tile(label: "عنوانًا", value: "\(titles)")
+            tile(label: "حلقة", value: "\(episodeCount)")
+        }
+    }
+
+    private func tile(label: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(value)
+                .font(.system(size: 24, weight: .bold, design: .rounded))
+                .foregroundStyle(.white)
+            Text(label)
+                .font(.system(size: 11))
+                .foregroundStyle(CinemaTheme.muted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(CinemaTheme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private var split: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("كم أخذ كل نوع")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white)
+            bar(title: "أفلام", value: hours(of: films))
+            bar(title: "مسلسلات", value: hours(of: episodes))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(CinemaTheme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func bar(title: String, value: Double) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text(title)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white)
+                Spacer()
+                Text(hoursLabel(value) + " ساعة")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(CinemaTheme.accent)
+            }
+            GeometryReader { proxy in
+                let total = hours
+                let share = total > 0 ? min(1, max(0, value / total)) : 0
+                Capsule()
+                    .fill(Color.white.opacity(0.08))
+                    .overlay(alignment: .leading) {
+                        Capsule()
+                            .fill(CinemaTheme.accent)
+                            .frame(width: proxy.size.width * CGFloat(share))
+                    }
+            }
+            .frame(height: 6)
+        }
+    }
+
+    private var ranking: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("أكثر ما أخذ وقتك")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white)
+            ForEach(top) { entry in
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(entry.item.name)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        Text(entry.item.type == "series" ? "مسلسل" : "فيلم")
+                            .font(.system(size: 10))
+                            .foregroundStyle(CinemaTheme.muted)
+                    }
+                    Spacer(minLength: 8)
+                    Text(hoursLabel(entry.hours) + " ساعة")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.8))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(CinemaTheme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    /// The hours a set of entries took: a title left at a third counts a third,
+    /// and a position past the end is capped at the file's own length.
+    private func hours(of entries: [ProgressItem]) -> Double {
+        entries.reduce(0) { total, entry in
+            total + Double(min(entry.positionMillis, entry.durationMillis)) / 3_600_000
+        }
+    }
+
+    private func hoursLabel(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(0...1)))
+    }
+}
+
 struct CinemaRootView: View {
     @AppStorage("cinemax.tab") private var selection = 0
     @AppStorage("cinemax.appLock") private var appLock = false
@@ -12843,6 +13036,18 @@ struct SourcesHubScreen: View {
                             icon: "waveform.path.ecg",
                             title: "حالة المصادر",
                             detail: "زمن استجابة كل إضافة وفشلها المتتالي، وعدد الروابط ذات السجل",
+                            value: nil
+                        )
+                    }
+                    .buttonStyle(.plain)
+
+                    NavigationLink {
+                        WatchStatsScreen()
+                    } label: {
+                        SettingsRow(
+                            icon: "chart.bar.xaxis",
+                            title: "إحصاءات المشاهدة",
+                            detail: "الساعات والأفلام والمسلسلات وأكثر ما أخذ وقتك، على هذا الجهاز",
                             value: nil
                         )
                     }
