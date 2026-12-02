@@ -265,6 +265,19 @@ struct Shelf: Identifiable, Codable {
 }
 
 struct ShelvesPayload: Codable { let shelves: [Shelf] }
+/// The intro, recap and end credits TheIntroDB answered with, in milliseconds.
+struct SegmentsPayload: Codable {
+    var intro: [Segment] = []
+    var recap: [Segment] = []
+    var credits: [Segment] = []
+
+    /// One segment; a nil start is the beginning, a nil end runs to the end.
+    struct Segment: Codable {
+        let startMs: Double?
+        let endMs: Double?
+    }
+}
+
 struct StreamsPayload: Codable {
     let streams: [StreamChoice]
     let failures: [String]?
@@ -766,6 +779,32 @@ final class CinemaAPI {
                 guard once.claim() else { return }
                 continuation.resume(throwing: CinemaError(message: message))
             })
+        }
+    }
+
+    /// The intro, recap and end credits TheIntroDB knows for this file: a free,
+    /// open answer with no key, asked with the id, the episode and the file's
+    /// length, which is what tells one release cut from another.
+    func segments(
+        itemId: String,
+        type: String,
+        season: Int,
+        episode: Int,
+        durationMs: Int64
+    ) async -> SegmentsPayload {
+        await withCheckedContinuation { (continuation: CheckedContinuation<SegmentsPayload, Never>) in
+            let once = CinemaOnce()
+            bridge.loadSegments(
+                itemId: itemId,
+                type: type,
+                season: Int32(season),
+                episode: Int32(episode),
+                durationMs: durationMs,
+                onDone: { json in
+                    guard once.claim() else { return }
+                    continuation.resume(returning: (try? self.decode(SegmentsPayload.self, json)) ?? SegmentsPayload())
+                }
+            )
         }
     }
 
@@ -3576,6 +3615,14 @@ struct PlayerScreen: View {
     /// Counts the half seconds between two resume points written while playing.
     @State private var saveTicks = 0
     @State private var didAutoSkipIntro = false
+    /// True once the credits were skipped, so they are not skipped twice.
+    @State private var didSkipCredits = false
+    /// True once TheIntroDB was asked for this file.
+    @State private var segmentsRequested = false
+    /// The intro this file really has, when TheIntroDB knows it.
+    @State private var introWindow: (start: Double, end: Double)?
+    /// The end credits this file really has, when TheIntroDB knows them.
+    @State private var creditsWindow: (start: Double, end: Double)?
     @State private var resumeHint: String?
     @AppStorage("cinemax.playerHints") private var hintsShown = false
     @State private var brightness: Double = 0.6
@@ -4780,6 +4827,12 @@ struct PlayerScreen: View {
                     subtitlesRequested = true
                     loadAddonSubtitles()
                 }
+                // The intro and the credits are asked for once the length is
+                // known, because the answer depends on the release cut.
+                if !segmentsRequested {
+                    segmentsRequested = true
+                    Task { await loadIntroSegments() }
+                }
             }
         }
         .task(id: "\(controlsVisible)-\(playing)") {
@@ -4790,6 +4843,54 @@ struct PlayerScreen: View {
             try? await Task.sleep(nanoseconds: 4_500_000_000)
             guard !Task.isCancelled, playing, !showOptions, playerSheet == nil else { return }
             withAnimation(.easeInOut(duration: 0.2)) { controlsVisible = false }
+        }
+    }
+
+    /// Whether the viewer asked the end credits to be skipped as well.
+    private var skipCredits: Bool {
+        (UserDefaults.standard.object(forKey: "cinemax.autoSkipCredits") as? Bool) ?? false
+    }
+
+    /// Where this episode sits in its series, read from the id the player holds:
+    /// both an addon id ("tt1:1:2") and a TMDB row ("tmdb:1:series:1:2") end
+    /// with the season and the episode.
+    private var seasonEpisode: (season: Int, episode: Int)? {
+        guard let id = currentVideoId else { return nil }
+        let parts = id.split(separator: ":")
+        guard parts.count >= 3,
+              let season = Int(parts[parts.count - 2]),
+              let number = Int(parts[parts.count - 1]) else { return nil }
+        return (season, number)
+    }
+
+    /// Asks TheIntroDB once per file, and only once the length is known: it is
+    /// what makes the answer name the release cut that is actually playing.
+    private func loadIntroSegments() async {
+        var waited = 0.0
+        while duration <= 60, waited < 3 {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            waited += 0.5
+            if Task.isCancelled { return }
+        }
+        guard duration > 60, let id = currentVideoId else { return }
+        let kind = item?.type == "series" ? "series" : "movie"
+        let position = seasonEpisode
+        let payload = await CinemaAPI.shared.segments(
+            itemId: id,
+            type: kind,
+            season: position?.season ?? 0,
+            episode: position?.episode ?? 0,
+            durationMs: Int64(duration * 1000)
+        )
+        if let intro = payload.intro.first(where: { $0.endMs != nil }) {
+            if let end = intro.endMs, end > 0 {
+                introWindow = (max(0, intro.startMs ?? 0), end)
+            }
+        }
+        if let credits = payload.credits.first(where: { $0.startMs != nil }) {
+            if let start = credits.startMs, start < duration {
+                creditsWindow = (start, min(credits.endMs ?? duration, duration))
+            }
         }
     }
 
@@ -5052,10 +5153,21 @@ struct PlayerScreen: View {
                         CinemaAPI.shared.recordSourceResult(url: currentURL, played: false)
                     }
                 }
-                if autoSkipIntro, !didAutoSkipIntro, duration > 300, position > 25, position < 80 {
+                // The real intro TheIntroDB knows replaces a blind guess that
+                // jumped ahead 25–85 s on every file, whatever it held.
+                if autoSkipIntro, !didAutoSkipIntro, let intro = introWindow,
+                   position >= max(0, intro.start - 2), position < intro.end - 2 {
                     didAutoSkipIntro = true
-                    position = min(85, duration - 2)
-                    player.seekTo(Int64(position * 1000))
+                    position = intro.end
+                    player.seekTo(Int64(intro.end * 1000))
+                }
+                // The end credits are read from the same answer: the file ends
+                // there, so the next episode starts instead of the credits.
+                if skipCredits, !didSkipCredits, let credits = creditsWindow,
+                   position >= max(0, credits.start - 2), position < credits.end - 2 {
+                    didSkipCredits = true
+                    position = credits.end
+                    player.seekTo(Int64(credits.end * 1000))
                 }
                 if player.ended {
                     saveProgress()
@@ -5188,6 +5300,10 @@ struct PlayerScreen: View {
         autoTries = 0
         loadTicks = 0
         didAutoSkipIntro = false
+        didSkipCredits = false
+        segmentsRequested = false
+        introWindow = nil
+        creditsWindow = nil
         // The new file has tracks of its own, and the surface behind it is a new
         // player: the subtitle choice, the volume and the picture's shape are
         // applied to it again instead of being carried over from the dead link.
@@ -14660,6 +14776,7 @@ struct PlaybackSettings: View {
     @AppStorage("cinemax.autoplayNext") private var autoplayNext = true
     @AppStorage("cinemax.skipIntro") private var skipIntro = true
     @AppStorage("cinemax.autoSkipIntro") private var autoSkipIntro = false
+    @AppStorage("cinemax.autoSkipCredits") private var autoSkipCredits = false
     @AppStorage("cinemax.seekSeconds") private var seekSeconds = 10
     @AppStorage("cinemax.autoHideControls") private var autoHideControls = true
     @AppStorage("cinemax.autoResume") private var autoResume = true
@@ -14710,7 +14827,19 @@ struct PlaybackSettings: View {
                         Text("تخطي المقدمة تلقائيًا")
                             .font(.system(size: 14, weight: .medium))
                             .foregroundStyle(.white)
-                        Text("ينتقل إلى الدقيقة الأولى ونصف وحده في العناوين الطويلة")
+                        Text("من TheIntroDB: ينتقل بعد المقدمة الحقيقية لهذا الملف وحده")
+                            .font(.system(size: 11))
+                            .foregroundStyle(CinemaTheme.muted)
+                    }
+                }
+                .tint(CinemaTheme.accent)
+
+                Toggle(isOn: $autoSkipCredits) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("تخطي النهاية تلقائيًا")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.white)
+                        Text("ينتقل إلى الحلقة التالية عند بداية شارة النهاية، من TheIntroDB")
                             .font(.system(size: 11))
                             .foregroundStyle(CinemaTheme.muted)
                     }

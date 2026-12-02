@@ -65,6 +65,18 @@ data class AppleShelf(val id: String, val title: String, val items: List<AppleIt
 @Serializable
 data class AppleShelves(val shelves: List<AppleShelf>)
 
+/** One segment of a file in milliseconds; a null start is the beginning. */
+@Serializable
+data class AppleSegment(val startMs: Double? = null, val endMs: Double? = null)
+
+/** The intro, recap and end credits TheIntroDB knows for one file. */
+@Serializable
+data class AppleSegments(
+    val intro: List<AppleSegment> = emptyList(),
+    val recap: List<AppleSegment> = emptyList(),
+    val credits: List<AppleSegment> = emptyList()
+)
+
 @Serializable
 data class AppleProgress(
     val item: AppleItem,
@@ -144,6 +156,9 @@ private const val PERSON_BUDGET_MS = 12_000L
 
 /** How many titles one person's page lists at most. */
 private const val PERSON_LIMIT = 40
+
+/** How long TheIntroDB has to answer with a file's segments. */
+private const val SEGMENTS_BUDGET_MS = 6_000L
 
 /** Where the next fetch starts in the provider list, so every one gets a turn. */
 private const val PROVIDER_ROTATION_KEY = "cinemax.providerRotation"
@@ -528,6 +543,74 @@ class CinemaxAppleBridge {
         if (items.isEmpty()) return emptyList()
         return listOf(AppleShelf("person:$id", displayName, items))
     }
+
+    /**
+     * The intro, recap and end credits TheIntroDB knows for this exact file: its
+     * v4 API answers with no key and no account, for the client only. It is asked
+     * with the id it knows (IMDb, or TMDB for a TMDB row), the season and the
+     * episode of a series, and the file's length, which is what tells a
+     * theatrical cut from an extended one. A missing or slow answer leaves the
+     * player without a skip instead of guessing where the intro is.
+     */
+    fun loadSegments(
+        itemId: String,
+        type: String,
+        season: Int,
+        episode: Int,
+        durationMs: Long,
+        onDone: (String) -> Unit
+    ) {
+        scope.launch {
+            val segments = try {
+                withTimeoutOrNull(SEGMENTS_BUDGET_MS) {
+                    fetchSegments(itemId, type, season, episode, durationMs)
+                } ?: AppleSegments()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Throwable) {
+                AppleSegments()
+            }
+            onDone(json.encodeToString(segments))
+        }
+    }
+
+    private suspend fun fetchSegments(
+        itemId: String,
+        type: String,
+        season: Int,
+        episode: Int,
+        durationMs: Long
+    ): AppleSegments {
+        val query = buildString {
+            if (itemId.startsWith("tmdb:")) {
+                append("tmdb_id=").append(itemId.split(":").getOrNull(1).orEmpty())
+            } else {
+                append("imdb_id=").append(itemId.substringBefore(':'))
+            }
+            if (type == "series" && season > 0 && episode > 0) {
+                append("&season=").append(season).append("&episode=").append(episode)
+            }
+            if (durationMs > 0) append("&duration_ms=").append(durationMs)
+        }
+        val body = tmdbHttp.get("https://api.theintrodb.org/v4/media?$query").bodyAsText()
+        val obj = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
+            ?: return AppleSegments()
+        return AppleSegments(
+            intro = segmentsOf(obj, "intro"),
+            recap = segmentsOf(obj, "recap"),
+            credits = segmentsOf(obj, "credits")
+        )
+    }
+
+    /** The segments one answer carries; a key the answer leaves out is empty. */
+    private fun segmentsOf(obj: JsonObject, name: String): List<AppleSegment> =
+        (obj[name] as? JsonArray)?.mapNotNull { element ->
+            val entry = element as? JsonObject ?: return@mapNotNull null
+            AppleSegment(
+                startMs = (entry["start_ms"] as? JsonPrimitive)?.doubleOrNull,
+                endMs = (entry["end_ms"] as? JsonPrimitive)?.doubleOrNull
+            )
+        }.orEmpty()
 
     /** One credit of a person as a catalogue row, so the page opens its own. */
     private fun personShelfItem(entry: JsonObject): AppleItem? {
