@@ -1565,6 +1565,114 @@ enum CuratedSources {
             url: "https://raw.githubusercontent.com/ArabibZ/nuvio-providers/master/manifest.json",
             note: "MovieBox مجاني — أفلام ومسلسلات بترجمة عربية",
             isRepository: true
+        ),
+        // The lists below were added after reading each manifest from its own
+        // host: every one answered with a scrapers array, and none of them names
+        // a debrid account or a proxy. A repository whose host stops answering is
+        // skipped at install and its row says so, so one dead list never blocks
+        // the rest of the set.
+        Source(
+            // Fifty providers, every one Arabic: Cinemana, Akwam, FaselHD,
+            // MyCima, Shahid4u, the Turkish drama sites and the Arabic anime
+            // archives. The largest Arabic list published for Nuvio.
+            id: "arabicnuvio",
+            name: "Arabic Nuvio | الإضافات العربية",
+            url: "https://raw.githubusercontent.com/SafaaSalam/Arabic-Nuvio/main/manifest.json",
+            note: "٥٠+ مزوّدًا عربيًا — Cinemana وAkwam وFaselHD وMyCima والدراما التركية",
+            isRepository: true
+        ),
+        Source(
+            // Seventy-odd providers across French, English, Hindi and anime, with
+            // the dead ones the author marked disabled left out at install.
+            id: "niakvio",
+            name: "NiakVIO",
+            url: "https://raw.githubusercontent.com/niakw/NiakVIO/main/manifest.json",
+            note: "٧٠+ مزوّدًا متعدد اللغات — أفلام ومسلسلات وأنمي",
+            isRepository: true
+        ),
+        Source(
+            id: "ptnuvio",
+            name: "PT Nuvio Türkçe",
+            url: "https://raw.githubusercontent.com/ptmy53/nuvio-plugins/main/manifest.json",
+            note: "٦٠+ مزوّدًا تركيًا — دراما ومسلسلات وأفلام",
+            isRepository: true
+        ),
+        Source(
+            id: "gowaru",
+            name: "Gowaru's Repo",
+            url: "https://raw.githubusercontent.com/Gowaru/gowaru-nuvio-providers/main/manifest.json",
+            note: "٣٥ مزوّدًا فرنسيًا — VF وVOSTFR وأنمي",
+            isRepository: true
+        ),
+        Source(
+            id: "allinone-flix",
+            name: "All-in-One (flix-dlp)",
+            url: "https://raw.githubusercontent.com/flix-dlp/All-in-One-Nuvio/main/manifest.json",
+            note: "Castle VIP وNetMirror — مزوّدات متعددة اللغات",
+            isRepository: true
+        ),
+        Source(
+            id: "hansmega",
+            name: "Han's Mega",
+            url: "https://raw.githubusercontent.com/pnthancyb/hans-mega/main/manifest.json",
+            note: "مزوّدات موحّدة — أفلام ومسلسلات",
+            isRepository: true
+        ),
+        Source(
+            id: "pluginstj",
+            name: "Plugins-TJ",
+            url: "https://raw.githubusercontent.com/Skywave22/Plugins-TJ/main/manifest.json",
+            note: "مزوّدات آسيوية وهندية — SkyStream منقولة",
+            isRepository: true
+        ),
+        Source(
+            id: "bdix",
+            name: "BDIX Nuvio",
+            url: "https://raw.githubusercontent.com/mushfiqamin/nuvio-providers/main/manifest.json",
+            note: "بث مباشر سريع — لمستخدمي بنغلاديش",
+            isRepository: true
+        ),
+        Source(
+            id: "hindihd",
+            name: "Nuvio Hindi HD",
+            url: "https://raw.githubusercontent.com/sagar2waghmare/nuvio-hindi-providers/main/manifest.json",
+            note: "أفلام هندية 720p وأعلى",
+            isRepository: true
+        ),
+        Source(
+            id: "indofetch",
+            name: "IndoFetch",
+            url: "https://raw.githubusercontent.com/Dhimno/nuvio-provider/main/manifest.json",
+            note: "مزوّدات إندونيسية — LK21 وIDLIX وKuramanime",
+            isRepository: true
+        ),
+        Source(
+            id: "nuviolatino",
+            name: "Nuvio Latino",
+            url: "https://raw.githubusercontent.com/MauroDanielCaruso/Nuvio-Providers-Latino/main/manifest.json",
+            note: "مزوّدات إسبانية ولاتينية",
+            isRepository: true
+        ),
+        Source(
+            id: "nukiovuk",
+            name: "Nuvio UK",
+            url: "https://raw.githubusercontent.com/n0white/nuvio-uk-providers/main/manifest.json",
+            note: "مزوّدات بريطانية وأوكرانية",
+            isRepository: true
+        ),
+        Source(
+            id: "streamflix",
+            name: "Streamflix (vixsrc)",
+            url: "https://raw.githubusercontent.com/maba72/nuvio-streamflix/main/manifest.json",
+            note: "مزوّد HLS واحد — أفلام ومسلسلات",
+            isRepository: true
+        ),
+        Source(
+            id: "khdhubmovies",
+            name: "4KHDHub Movies",
+            url: "https://raw.githubusercontent.com/RealMezotic/nuvio-4khdhub-movies/main/manifest.json",
+            note: "أفلام 4KHDHub بجودات متعددة",
+            isRepository: true
         )
     ]
 
@@ -11450,60 +11558,114 @@ struct HypeRow: View {
     let onOpen: (CinemaItem) -> Void
     var onMore: (() -> Void)? = nil
 
+    /// A row arrives folded: eight posters side by side say what the row holds,
+    /// and the rest is one tap away instead of a strip that scrolls for pages.
+    private static let foldedCount = 8
+
+    @State private var expanded = false
+
+    private var canUnfold: Bool { items.count > Self.foldedCount }
+
+    private var shown: [CinemaItem] {
+        expanded ? items : Array(items.prefix(Self.foldedCount))
+    }
+
+    private let grid = [GridItem(.adaptive(minimum: 108), spacing: 14)]
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(title)
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(.white)
-                if !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(.system(size: 13))
-                        .foregroundStyle(CinemaTheme.tertiary)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 0)
-                if let onMore {
-                    Button {
-                        Haptics.tap()
-                        onMore()
-                    } label: {
-                        Text("الكل")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(CinemaTheme.muted)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: 14) {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                        if ranked, index < 10 {
-                            ZStack(alignment: .bottomLeading) {
-                                Text("\(index + 1)")
-                                    .font(.system(size: 92, weight: .heavy))
-                                    .foregroundStyle(.white.opacity(0.10))
-                                    .offset(x: -8, y: 22)
-                                HypeCard(
-                                    item: item,
-                                    progress: fraction(item.id),
-                                    saved: saved(item.id),
-                                    onOpen: { onOpen(item) }
-                                )
-                                .padding(.leading, 30)
-                            }
-                        } else {
-                            HypeCard(
-                                item: item,
-                                progress: fraction(item.id),
-                                saved: saved(item.id),
-                                onOpen: { onOpen(item) }
-                            )
-                        }
+            header
+            if expanded {
+                LazyVGrid(columns: grid, alignment: .leading, spacing: 18) {
+                    ForEach(Array(shown.enumerated()), id: \.element.id) { index, item in
+                        card(item, index: index)
                     }
                 }
                 .padding(.horizontal, 2)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: 14) {
+                        ForEach(Array(shown.enumerated()), id: \.element.id) { index, item in
+                            card(item, index: index)
+                        }
+                    }
+                    .padding(.horizontal, 2)
+                }
             }
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title)
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(.white)
+            if !subtitle.isEmpty {
+                Text(subtitle)
+                    .font(.system(size: 13))
+                    .foregroundStyle(CinemaTheme.tertiary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            if canUnfold {
+                Button {
+                    Haptics.select()
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                        expanded.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(expanded ? "طيّ" : "عرض الكل")
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 9, weight: .bold))
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(CinemaTheme.accent)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(CinemaTheme.accent.opacity(0.14), in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            if let onMore {
+                Button {
+                    Haptics.tap()
+                    onMore()
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(CinemaTheme.muted)
+                        .frame(width: 26, height: 26)
+                        .background(Color.white.opacity(0.07), in: Circle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func card(_ item: CinemaItem, index: Int) -> some View {
+        if ranked, index < 10 {
+            ZStack(alignment: .bottomLeading) {
+                Text("\(index + 1)")
+                    .font(.system(size: 92, weight: .heavy))
+                    .foregroundStyle(.white.opacity(0.10))
+                    .offset(x: -8, y: 22)
+                HypeCard(
+                    item: item,
+                    progress: fraction(item.id),
+                    saved: saved(item.id),
+                    onOpen: { onOpen(item) }
+                )
+                .padding(.leading, 30)
+            }
+        } else {
+            HypeCard(
+                item: item,
+                progress: fraction(item.id),
+                saved: saved(item.id),
+                onOpen: { onOpen(item) }
+            )
         }
     }
 }
