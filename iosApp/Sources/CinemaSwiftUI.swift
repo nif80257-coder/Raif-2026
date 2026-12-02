@@ -1492,6 +1492,108 @@ enum CuratedSources {
             url: "https://stream.pencarimovie.com/66ff097863dedb7ccd8401d5ffe616f3/manifest.json",
             note: "HTTP مجاني من Telegram — أفلام ومسلسلات وكتالوجات",
             isRepository: false
+        ),
+        Source(
+            // The catalogues are the point: elCinema publishes Now Playing,
+            // Box Office, Ramadan, Shahid, WATCH IT, TOD and Netflix, all in
+            // Arabic, and its manifest answers metadata only — no streams and
+            // no account.
+            id: "arabcinemeta",
+            name: "ArabCinemeta",
+            url: "https://arabcinemeta.osamayousry.com/c/rAEM3___ef_fCv-P_58BPWA/manifest.json",
+            note: "كتالوجات elCinema العربية: يعرض الآن، الإيرادات، رمضان، شاهد، WATCH IT وTOD",
+            isRepository: false
+        ),
+        Source(
+            id: "subtito",
+            name: "Subtito",
+            url: "https://subtito.com/user/83ba7951-84b5-4fc2-ad15-2e3fb07c645d/KyYZqjuw/manifest.json",
+            note: "ترجمات عربية وإنجليزية بلا حساب",
+            isRepository: false
+        ),
+        Source(
+            id: "submaker",
+            name: "SubMaker",
+            url: "https://submaker.elfhosted.com/addon/80108f395ff085c4db50b4cab0ec4021/manifest.json",
+            note: "ترجمات عربية بلا حساب",
+            isRepository: false
+        ),
+        Source(
+            id: "subsource",
+            name: "SubSource",
+            url: "https://subsource.strem.top/c2tfOGRjZDUyY2NmZGI2ZjA1NTNjYjY2MGVlY2FjNjcxNGIwMjU3MDVhYjc4Nzk5OWUwMGY3MDM2MzAzMDEzZmZlYS9hcmFiaWMvaGlJbmNsdWRlL3R5cGU6MC8/manifest.json",
+            note: "ترجمات عربية وإنجليزية بلا حساب",
+            isRepository: false
+        ),
+        Source(
+            id: "subdl",
+            name: "SubDL",
+            url: "https://subdl.strem.top/c3ViZGxfRnFOOWlxUnRIVGxmVzR4aTdRendkd2FIRW1GdXMzelE3SlZKVDR5YmJrTS9BUi9oaUluY2x1ZGUv/manifest.json",
+            note: "ترجمات عربية بلا حساب",
+            isRepository: false
+        ),
+        Source(
+            id: "hdhub",
+            name: "HdHub",
+            url: "https://hdhub.thevolecitor.qzz.io/manifest.json",
+            note: "أفلام ومسلسلات هندية بجودة عالية",
+            isRepository: false
+        ),
+        Source(
+            id: "penguplay",
+            name: "PenguPlay",
+            url: "https://pengu.uk/manifest.json",
+            note: "٢٠+ مصدرًا — أفلام ومسلسلات وأنمي بفلاتر جودة",
+            isRepository: false
+        ),
+        Source(
+            id: "persianstreams",
+            name: "Persian Streams",
+            url: "https://stremio.alirostami.com/streams/manifest.json",
+            note: "بث مباشر من مصادر إيرانية مع ترجمة",
+            isRepository: false
+        ),
+        Source(
+            id: "disneyarabic",
+            name: "Disney Arabic Dub",
+            url: "https://disney-arabic-dub.onrender.com/manifest.json",
+            note: "دبلجة ديزني العربية — أفلام ومسلسلات",
+            isRepository: false
+        ),
+        Source(
+            id: "desiflix",
+            name: "DesiFlix",
+            url: "https://manifest.desitvhub.eu.org/manifest.json",
+            note: "أفلام ومسلسلات هندية وباكستانية",
+            isRepository: false
+        ),
+        Source(
+            id: "movierulz",
+            name: "M_Rulz (Telugu)",
+            url: "https://stremio-movierulz-taupe.vercel.app/manifest.json",
+            note: "أفلام تيلوغو وهندية",
+            isRepository: false
+        ),
+        Source(
+            id: "meteor",
+            name: "Meteor",
+            url: "https://meteorfortheweebs.midnightignite.me/manifest.json",
+            note: "أنمي مجاني بلا وسيط",
+            isRepository: false
+        ),
+        Source(
+            id: "peerflix",
+            name: "Peerflix",
+            url: "https://addon.peerflix.mov/manifest.json",
+            note: "P2P مجاني — يحتاج جلسة نظير",
+            isRepository: false
+        ),
+        Source(
+            id: "streamx",
+            name: "StreamX",
+            url: "https://streamx.electron.al/manifest.json",
+            note: "P2P مجاني — يحتاج جلسة نظير",
+            isRepository: false
         )
     ]
 
