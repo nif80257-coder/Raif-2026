@@ -6370,29 +6370,62 @@ struct SystemPlayerScreen: View {
 struct SystemPlayerSurface: UIViewControllerRepresentable {
     let player: AVPlayer
 
-    func makeUIViewController(context: Context) -> AVPlayerViewController {
-        let controller = AVPlayerViewController()
+    func makeUIViewController(context: Context) -> SystemPlayerHost {
+        let host = SystemPlayerHost()
+        host.player = player
+        return host
+    }
+
+    func updateUIViewController(_ controller: SystemPlayerHost, context: Context) {
         controller.player = player
+    }
+}
+
+/// The system player fills the page only when its own controller is pinned inside
+/// one: handed to SwiftUI on its own it kept the size it was made at, so the
+/// picture was drawn as a small strip in the corner of a black page while the
+/// rest of the screen stayed empty. The child is pinned to the host's edges and
+/// its frame is set again on every layout pass, so a rotation or a sheet that
+/// grows never leaves the picture behind at the old size.
+final class SystemPlayerHost: UIViewController {
+    private let surface = AVPlayerViewController()
+
+    var player: AVPlayer? {
+        get { surface.player }
+        set {
+            if surface.player !== newValue { surface.player = newValue }
+        }
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
         // The app draws its own header, scrubber and panels, so Apple's bar is
         // turned off: with both on, the title and the AirPlay control sat on top
         // of each other and half the words were unreadable.
-        controller.showsPlaybackControls = false
-        // The picture is letterboxed inside the screen in both orientations. It
-        // is set here rather than left to the default so a player kept from an
-        // earlier screen can never come back filling the page.
-        controller.videoGravity = .resizeAspect
-        controller.allowsPictureInPicturePlayback = true
-        controller.canStartPictureInPictureAutomaticallyFromInline = true
-        controller.entersFullScreenWhenPlaybackBegins = false
-        return controller
+        surface.showsPlaybackControls = false
+        surface.videoGravity = .resizeAspect
+        surface.allowsPictureInPicturePlayback = true
+        surface.canStartPictureInPictureAutomaticallyFromInline = true
+        surface.entersFullScreenWhenPlaybackBegins = false
+        surface.view.backgroundColor = .black
+        surface.view.translatesAutoresizingMaskIntoConstraints = false
+        addChild(surface)
+        view.addSubview(surface.view)
+        NSLayoutConstraint.activate([
+            surface.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            surface.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            surface.view.topAnchor.constraint(equalTo: view.topAnchor),
+            surface.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
+        surface.didMove(toParent: self)
     }
 
-    func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
-        if controller.player !== player {
-            controller.player = player
-        }
-        if controller.videoGravity != .resizeAspect {
-            controller.videoGravity = .resizeAspect
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        surface.view.frame = view.bounds
+        if surface.videoGravity != .resizeAspect {
+            surface.videoGravity = .resizeAspect
         }
     }
 }
@@ -7232,7 +7265,7 @@ struct PlayerEpisodeSheet: View {
     private var visible: [CinemaItem] {
         let text = query.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return episodes }
-        return episodes.filter { $0.name.localizedStandardContains(text) }
+        return episodes.filter { $0.name.searchContains(text) }
     }
 
     var body: some View {
@@ -7693,7 +7726,7 @@ struct DetailView: View {
         let text = episodeQuery.trimmingCharacters(in: .whitespaces)
         let base = detail.episodes.filter { entry in
             guard !text.isEmpty else { return true }
-            return entry.name.localizedStandardContains(text)
+            return entry.name.searchContains(text)
         }
         // The season on screen is the one chosen or, before anything is chosen,
         // the first one the page shows. Without this a series listed every
@@ -10195,7 +10228,7 @@ struct LibraryView: View {
         let scoped = model.favorites.filter(matchesScope)
         let filtered = text.isEmpty
             ? scoped
-            : scoped.filter { $0.name.localizedStandardContains(text) }
+            : scoped.filter { $0.name.searchContains(text) }
         switch sort {
         case "az": return filtered.sorted { $0.name < $1.name }
         case "rating": return filtered.sorted { ratingValue($0) > ratingValue($1) }
@@ -10223,7 +10256,7 @@ struct LibraryView: View {
         let scoped = model.progress.filter { matchesScope($0.item) }
         let filtered = text.isEmpty
             ? scoped
-            : scoped.filter { $0.item.name.localizedStandardContains(text) }
+            : scoped.filter { $0.item.name.searchContains(text) }
         switch sort {
         case "az": return filtered.sorted { $0.item.name < $1.item.name }
         case "remaining": return filtered.sorted { $0.remainingMinutes < $1.remainingMinutes }
@@ -12118,7 +12151,7 @@ struct HypeCatalogScreen: View {
             .filter { $0.type == type }
             .filter { item in
                 guard seen.insert(item.id).inserted else { return false }
-                return text.isEmpty || item.name.localizedStandardContains(text)
+                return text.isEmpty || item.name.searchContains(text)
             }
     }
 
@@ -12323,7 +12356,7 @@ struct PosterWallHomeView: View {
     private var shelves: [Shelf] {
         guard !query.isEmpty else { return model.visibleShelves }
         return model.visibleShelves.compactMap { shelf in
-            let hits = shelf.items.filter { $0.name.localizedStandardContains(query) }
+            let hits = shelf.items.filter { $0.name.searchContains(query) }
             return hits.isEmpty ? nil : Shelf(id: shelf.id, title: shelf.title, items: hits)
         }
     }
@@ -13182,9 +13215,9 @@ struct SettingsView: View {
         let text = query.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return [] }
         return destinations.filter {
-            $0.title.localizedStandardContains(text)
-                || $0.detail.localizedStandardContains(text)
-                || $0.keywords.localizedStandardContains(text)
+            $0.title.searchContains(text)
+                || $0.detail.searchContains(text)
+                || $0.keywords.searchContains(text)
         }
     }
 
@@ -15269,7 +15302,7 @@ struct AddonsSettings: View {
         let text = installedQuery.trimmingCharacters(in: .whitespaces)
         var list = addons
         if !text.isEmpty {
-            list = list.filter { $0.name.localizedStandardContains(text) }
+            list = list.filter { $0.name.searchContains(text) }
         }
         if filter != "all" {
             let matching = Set(profiles.filter { profile in
@@ -15312,7 +15345,7 @@ struct AddonsSettings: View {
     private var visibleSuggested: [SuggestedAddonRow] {
         let text = query.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return suggested }
-        return suggested.filter { $0.name.localizedStandardContains(text) }
+        return suggested.filter { $0.name.searchContains(text) }
     }
 
     private var missing: Int {
@@ -18276,7 +18309,7 @@ struct NuvioSettings: View {
     private func filteredProviders(_ repo: NuvioRepositoryRow) -> [NuvioProviderRow] {
         let text = providerQuery.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return repo.providers }
-        return repo.providers.filter { $0.name.localizedStandardContains(text) }
+        return repo.providers.filter { $0.name.searchContains(text) }
     }
 
     private let sample = "https://raw.githubusercontent.com/tapframe/nuvio-providers/refs/heads/main"
@@ -19239,7 +19272,7 @@ struct ShelfGridScreen: View {
     private var visible: [CinemaItem] {
         let text = query.trimmingCharacters(in: .whitespaces)
         return items.filter { item in
-            (text.isEmpty || item.name.localizedStandardContains(text))
+            (text.isEmpty || item.name.searchContains(text))
                 && (activeYear == nil || Self.year(of: item) == activeYear)
         }
     }
@@ -19750,8 +19783,8 @@ struct ListsView: View {
         let text = query.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return store.lists }
         return store.lists.filter { list in
-            list.name.localizedStandardContains(text)
-                || list.items.contains { $0.name.localizedStandardContains(text) }
+            list.name.searchContains(text)
+                || list.items.contains { $0.name.searchContains(text) }
         }
     }
 
@@ -19947,7 +19980,7 @@ struct ListDetailView: View {
         guard let list else { return [] }
         let text = query.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return list.items }
-        return list.items.filter { $0.name.localizedStandardContains(text) }
+        return list.items.filter { $0.name.searchContains(text) }
     }
 
     private let columns = [GridItem(.adaptive(minimum: 112), spacing: 12)]
@@ -21789,5 +21822,62 @@ struct ShimmerSweep: View {
             .blendMode(.plusLighter)
             .allowsHitTesting(false)
         }
+    }
+}
+
+
+// MARK: - Arabic search
+
+/**
+ Arabic search the way a viewer types it.
+
+ «أ» و«إ» و«آ» و«ا» حرف واحد عند القارئ، وكذلك «ى» و«ي»، و«ة» و«ه»، و«ؤ» و«و»،
+ و«ئ» و«ي». التشكيل والتطويل لا يُكتبان في البحث أبدًا. لذلك تُطوى حروف النصين
+ قبل المقارنة، فيجد «الحفره» عنوان «الحفرة»، و«اسطوره» عنوان «أسطورة»، وهو ما لم
+ يفعله `localizedStandardContains` لأنه يقارن الحروف كما هي.
+ */
+enum CinemaSearchText {
+    /// Marks and letters that no viewer distinguishes in a search box.
+    private static let folds: [Unicode.Scalar: Unicode.Scalar] = [
+        "\u{0623}": "\u{0627}", // أ → ا
+        "\u{0625}": "\u{0627}", // إ → ا
+        "\u{0622}": "\u{0627}", // آ → ا
+        "\u{0671}": "\u{0627}", // ٱ → ا
+        "\u{0649}": "\u{064A}", // ى → ي
+        "\u{0626}": "\u{064A}", // ئ → ي
+        "\u{0629}": "\u{0647}", // ة → ه
+        "\u{0624}": "\u{0648}"  // ؤ → و
+    ]
+
+    /// One key for one word: folded letters, no diacritics, no tatweel, lowercase.
+    static func key(_ raw: String) -> String {
+        var out = String.UnicodeScalarView()
+        let source = raw.folding(
+            options: [.caseInsensitive, .widthInsensitive],
+            locale: Locale(identifier: "ar")
+        )
+        for scalar in source.unicodeScalars {
+            // Harakat, tanween, shadda, sukun and the superscript alef: typed by
+            // no one, and present in half the titles a provider returns.
+            if (0x064B...0x0652).contains(scalar.value) || scalar.value == 0x0670 { continue }
+            if scalar.value == 0x0640 { continue } // tatweel
+            out.append(folds[scalar] ?? scalar)
+        }
+        return String(out).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Every word of the query appears in the text, in any order.
+    static func matches(_ text: String, _ query: String) -> Bool {
+        let words = key(query).split(separator: " ").map(String.init).filter { !$0.isEmpty }
+        guard !words.isEmpty else { return true }
+        let haystack = key(text)
+        return words.allSatisfy { haystack.contains($0) }
+    }
+}
+
+extension String {
+    /// `localizedStandardContains`, with the Arabic folds applied to both sides.
+    func searchContains(_ text: String) -> Bool {
+        CinemaSearchText.matches(self, text)
     }
 }
