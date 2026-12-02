@@ -956,24 +956,45 @@ class CinemaxAppleBridge {
                     }
                     return@launch
                 }
-                var meta: com.cinemax.app.addons.StremioMeta? = null
-                for (addon in addonStore.load()) {
-                    if (!AddonCapabilities.supportsMeta(addon, type)) continue
-                    if (addon.idPrefixes.isNotEmpty() && addon.idPrefixes.none { itemId.startsWith(it) }) continue
-                    meta = try {
-                        repository.loadMeta(addon.manifestUrl, type, itemId)
-                    } catch (error: CancellationException) {
-                        throw error
-                    } catch (_: Throwable) {
-                        null
-                    }
-                    if (meta != null) break
+                // Every installed source that can describe this title is asked at
+                // once. Asking them one by one let the English catalogue answer
+                // first, so an Arabic description and a rating that another
+                // installed add-on already carried (elCinema, for one) were never
+                // read: the page showed English words and no rating while both
+                // were sitting on the device.
+                val candidates = addonStore.load().filter { addon ->
+                    AddonCapabilities.supportsMeta(addon, type) &&
+                        (addon.idPrefixes.isEmpty() || addon.idPrefixes.any { itemId.startsWith(it) })
                 }
-                val loaded = meta
+                val metas = coroutineScope {
+                    candidates.map { addon ->
+                        async {
+                            try {
+                                withTimeoutOrNull(6_000) {
+                                    repository.loadMeta(addon.manifestUrl, type, itemId)
+                                }
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (_: Throwable) {
+                                null
+                            }
+                        }
+                    }.awaitAll()
+                }.filterNotNull()
+                // The Arabic answer wins, then any answer with words in it.
+                val loaded = metas.firstOrNull { hasArabic(it.description.orEmpty()) }
+                    ?: metas.firstOrNull { !it.description.isNullOrBlank() }
+                    ?: metas.firstOrNull()
                 if (loaded == null) {
                     onError("لا توجد بيانات لهذا العنوان")
                     return@launch
                 }
+                // A rating is taken from whichever source carries one: the page
+                // used to say nothing when the addon that answered first had none.
+                val rating = loaded.imdbRating?.takeIf { it.isNotBlank() }
+                    ?: metas.firstNotNullOfOrNull { it.imdbRating?.takeIf { value -> value.isNotBlank() } }
+                val overview = loaded.description?.takeIf { it.isNotBlank() }
+                    ?: metas.firstNotNullOfOrNull { it.description?.takeIf { text -> text.isNotBlank() } }
                 val seasons = loaded.videos.mapNotNull { it.season }.distinct().sorted()
                 val episodes = loaded.videos
                     .sortedWith(compareBy({ it.season ?: 0 }, { it.episode ?: 0 }))
@@ -993,9 +1014,9 @@ class CinemaxAppleBridge {
                 // from it where the addon left a gap — the addon's own words are
                 // never overwritten by it. A page the addon already wrote in Arabic,
                 // with a rating and a cast, is not asked about at all.
-                val needsTmdb = loaded.description.isNullOrBlank() ||
-                    !hasArabic(loaded.description.orEmpty()) ||
-                    loaded.imdbRating.isNullOrBlank() ||
+                val needsTmdb = overview.isNullOrBlank() ||
+                    !hasArabic(overview.orEmpty()) ||
+                    rating.isNullOrBlank() ||
                     loaded.cast.isEmpty() ||
                     loaded.genres.isEmpty()
                 val extras = if (needsTmdb) tmdbExtras(loaded.id, loaded.type, loaded.name) else null
@@ -1007,8 +1028,8 @@ class CinemaxAppleBridge {
                         poster = loaded.poster ?: extras?.poster,
                         background = loaded.background ?: extras?.background,
                         releaseInfo = loaded.releaseInfo ?: extras?.releaseInfo,
-                        rating = loaded.imdbRating ?: extras?.rating,
-                        overview = arabicFirst(loaded.description, extras?.overview)
+                        rating = rating ?: extras?.rating,
+                        overview = arabicFirst(overview, extras?.overview)
                     ),
                     genres = loaded.genres.ifEmpty { extras?.genres.orEmpty() },
                     runtime = loaded.runtime ?: extras?.runtime,
