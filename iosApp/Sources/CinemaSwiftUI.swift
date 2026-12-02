@@ -14746,6 +14746,7 @@ struct PlaybackSettings: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
+                groupHeader("التشغيل التلقائي", "play.circle")
                 Toggle(isOn: $autoplayNext) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("تشغيل الحلقة التالية تلقائيًا")
@@ -14795,6 +14796,7 @@ struct PlaybackSettings: View {
                 .tint(CinemaTheme.accent)
 
                 VStack(alignment: .leading, spacing: 8) {
+                    groupHeader("المشغّل", "rectangle.on.rectangle")
                     Text("المشغّل المستخدم عند فتح أي مصدر")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(CinemaTheme.muted)
@@ -14827,6 +14829,7 @@ struct PlaybackSettings: View {
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
+                    groupHeader("المصادر", "square.stack.3d.up")
                     Text("الجودة المفضلة")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(CinemaTheme.muted)
@@ -14871,6 +14874,7 @@ struct PlaybackSettings: View {
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
+                    groupHeader("التحكم", "slider.horizontal.3")
                     Text("مقدار التقديم والتأخير")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(CinemaTheme.muted)
@@ -14921,6 +14925,7 @@ struct PlaybackSettings: View {
                 .tint(CinemaTheme.accent)
 
                 VStack(alignment: .leading, spacing: 8) {
+                    groupHeader("السرعة", "gauge.with.dots.needle.50percent")
                     Text("سرعة التشغيل الافتراضية")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(CinemaTheme.muted)
@@ -14971,6 +14976,21 @@ struct PlaybackSettings: View {
         .navigationTitle("التشغيل")
         .navigationBarTitleDisplayMode(.inline)
     }
+    /// A section header: the symbol says what the group decides, and the words
+    /// say it once, so a page of switches reads as groups instead of a list.
+    private func groupHeader(_ title: String, _ icon: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(CinemaTheme.accent)
+            Text(title)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(.white)
+            Spacer(minLength: 0)
+        }
+        .padding(.top, 6)
+    }
+
     /// What the chosen engine brings, so the trade-off is not a mystery.
     private var engineDetail: String {
         switch playerEngine {
