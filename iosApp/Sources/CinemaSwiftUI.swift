@@ -5137,9 +5137,12 @@ struct PlayerScreen: View {
             addonSubtitles = found
             loadingSubtitles = false
             // An empty answer is not the same as no addon: the panel says which
-            // one happened, so the viewer knows what to do next.
+            // one happened, so the viewer knows what to do next. A message the
+            // install button just wrote stays until the answer is not empty.
             if found.isEmpty {
-                subtitleNotice = "لا توجد ترجمة لهذا الملف من إضافاتك بعد."
+                if subtitleNotice == nil {
+                    subtitleNotice = "لا توجد ترجمة لهذا الملف من إضافاتك بعد."
+                }
             } else {
                 subtitleNotice = nil
             }
@@ -10887,7 +10890,9 @@ struct WatchStatsScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .preferredColorScheme(.dark)
         .task {
-            if library.progress.isEmpty { await library.load() }
+            // Read every time the screen opens: the list on screen may be older
+            // than the film that was just closed.
+            await library.load()
         }
     }
 

@@ -450,8 +450,15 @@ class CinemaxAppleBridge {
      */
     fun loadPerson(name: String, onDone: (String) -> Unit, onError: (String) -> Unit) {
         scope.launch {
+            // Without a key nothing can be found, and saying "no works" would
+            // blame the person for a missing setting.
+            if (nuvioStore.loadTmdbApiKey().isBlank()) {
+                onError("مفتاح TMDB المجاني غير مضبوط: الإعدادات ← الخدمات والمفاتيح")
+                return@launch
+            }
             val shelves = try {
-                withTimeoutOrNull(PERSON_BUDGET_MS) { personShelves(name) } ?: emptyList()
+                withTimeoutOrNull(PERSON_BUDGET_MS) { personShelves(name) }
+                    ?: throw IllegalStateException("لم يستجب TMDB في الوقت المتوقع")
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
@@ -478,11 +485,11 @@ class CinemaxAppleBridge {
         } catch (error: CancellationException) {
             throw error
         } catch (_: Throwable) {
-            return emptyList()
+            throw IllegalStateException("تعذر الوصول إلى TMDB")
         }
         val results = runCatching {
             json.parseToJsonElement(searchBody).jsonObject["results"] as? JsonArray
-        }.getOrNull() ?: return emptyList()
+        }.getOrNull() ?: throw IllegalStateException("تعذر قراءة رد TMDB")
         // Acting and direction are the two the app talks about; a same-named
         // writer or producer would open the wrong page.
         val people = results.mapNotNull { it as? JsonObject }
@@ -501,11 +508,11 @@ class CinemaxAppleBridge {
         } catch (error: CancellationException) {
             throw error
         } catch (_: Throwable) {
-            return emptyList()
+            throw IllegalStateException("تعذر الوصول إلى TMDB")
         }
         val credits = runCatching {
             json.parseToJsonElement(creditsBody).jsonObject
-        }.getOrNull() ?: return emptyList()
+        }.getOrNull() ?: throw IllegalStateException("تعذر قراءة رد TMDB")
         val entries = ((credits["cast"] as? JsonArray).orEmpty() +
             (credits["crew"] as? JsonArray).orEmpty())
             .mapNotNull { it as? JsonObject }

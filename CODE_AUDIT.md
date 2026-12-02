@@ -6,8 +6,7 @@ Every finding cites `path:LINE`. "REMOVED" marks a defect that was fixed in this
 
 ## 1. Executive summary
 
-1. **[High] The Compose surface is unreachable** — `MainViewController()` is called from no Swift file — §9.2 — still open
-2. **[High] `LegacySettingsPage` has no call site** — 300+ lines of dead UI — §9.1 — still open
+1. **[High] `LegacySettingsPage` has no call site** — 300+ lines of dead UI — §9.1 — still open
 3. **[REMOVED] Deprecated `onChange(of:perform:)` at nine sites** — §4.1 — fixed by raising the target to iOS 17.0
 4. **[REMOVED] The home header counted a title twice** — §5.1 — `:2727`
 5. **[REMOVED] `SearchModel.answered` counted partial answers, not sources** — §5.2
@@ -132,14 +131,18 @@ Every finding cites `path:LINE`. "REMOVED" marks a defect that was fixed in this
 - **Action:** delete it, or restore an entry point if it is still wanted.
 - **Severity:** High (maintenance, not runtime)
 
-### 9.2 The Compose surface is compiled but never presented
-- **Location:** `composeApp/src/iosMain/.../MainViewController.kt`, `commonMain/.../App.kt`,
-  `commonMain/.../ui/CinemaxShell.kt`
-- **What:** `MainViewController()` is called from no Swift file in this project (it is called in
-  `../Raif 2` and `../NRA`), so roughly 5,000 lines of Compose UI ship with no screen.
-- **Why:** two surfaces to maintain, one invisible; a fix in one is not a fix in the app.
-- **Action:** delete the tree, or present it behind a setting.
-- **Severity:** High
+### 9.2 REMOVED — the Compose surface no longer ships
+- **Location:** `commonMain/.../App.kt`, `ui/CinemaxShell.kt`, `ui/CinemaxUi.kt`,
+  `ui/CinemaxCatalogScreen.kt`, `ui/CinemaxTypography.kt`, `ui/RoadmapScreen.kt`,
+  `ui/InAppBrowser.kt`, `iosMain/.../MainViewController.kt`, `ui/InAppBrowser.ios.kt`,
+  `NativeVideoPlayer.kt`/`.ios.kt`, `CinemaxPlayerControls.kt`, `OpenUrl.kt`/`.ios.kt`
+- **What:** `MainViewController()` was called from no Swift file, so ~6,900 lines of Compose
+  UI and its player path were compiled into every build with no screen behind them.
+- **Action:** the tree was deleted rather than presented behind a setting: the SwiftUI shell is
+  the product and one surface is one place to fix a bug. The Kotlin engine the bridge reads
+  (addons, Nuvio, stores, torrent) is untouched, and `CinemaxPlayerBridge` stays because
+  `MPVPlayer.swift` registers through it.
+- **Severity:** —
 
 ### 9.3 REMOVED — `InterfaceSwitch` and its unobserved notification
 - **Location:** `commonMain/.../core/InterfaceSwitch.kt`, `iosMain/.../core/InterfaceSwitch.ios.kt`
