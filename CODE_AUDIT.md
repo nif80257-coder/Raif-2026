@@ -6,7 +6,9 @@ Every finding cites `path:LINE`. "REMOVED" marks a defect that was fixed in this
 
 ## 1. Executive summary
 
-1. **[High] `LegacySettingsPage` has no call site** — 300+ lines of dead UI — §9.1 — still open
+1. **[REMOVED] `LegacySettingsPage` had no call site** — 349 lines of dead UI — §9.1 — deleted
+2. **[REMOVED] The Compose UI toolchain and Coil were linked into the app** — §9.2 — the plugin and every
+   Compose/Coil dependency are out of `composeApp/build.gradle.kts`
 3. **[REMOVED] Deprecated `onChange(of:perform:)` at nine sites** — §4.1 — fixed by raising the target to iOS 17.0
 4. **[REMOVED] The home header counted a title twice** — §5.1 — `:2727`
 5. **[REMOVED] `SearchModel.answered` counted partial answers, not sources** — §5.2
@@ -17,8 +19,8 @@ Every finding cites `path:LINE`. "REMOVED" marks a defect that was fixed in this
 
 ## 2. Quick wins
 
-- `### 2.1` Delete `LegacySettingsPage` (`:9995`–`:10314`): no reference exists anywhere.
-- `### 2.2` Decide the Compose tree: delete it, or present it behind a setting (§9.2).
+- `### 2.1` REMOVED — `LegacySettingsPage` (`:10344`–`:10693`) is deleted; nothing referenced it (§9.1).
+- `### 2.2` REMOVED — the Compose tree and its toolchain: the sources and the plugin are both gone (§9.2).
 - `### 2.3` Replace the three `DispatchQueue.main.asyncAfter` calls with cancellable sleeps (§7.2).
 - `### 2.4` Mark `RemoteImage` inside poster cards `accessibilityHidden(true)` (§8.2).
 
@@ -124,12 +126,14 @@ Every finding cites `path:LINE`. "REMOVED" marks a defect that was fixed in this
 
 ## 9. Dead code / duplication / refactor
 
-### 9.1 `LegacySettingsPage` has no call site
-- **Location:** `CinemaSwiftUI.swift:9995-10314`
-- **What:** a complete settings screen from an earlier design; the only occurrence of the name is its
-  declaration.
-- **Action:** delete it, or restore an entry point if it is still wanted.
-- **Severity:** High (maintenance, not runtime)
+### 9.1 REMOVED — `LegacySettingsPage` had no call site
+- **Location:** was `CinemaSwiftUI.swift:10344-10693` (the line numbers it had after the TMDB and
+  TheIntroDB work; the audit's original `:9995-10314` was the snapshot's numbering)
+- **What:** a complete settings screen from an earlier design; the only occurrence of the name was its
+  declaration, and every card it held exists in the live grouped screens.
+- **Action:** deleted, with its private `card(title:content:)` helper and the `// MARK: - Settings`
+  heading that led to nothing — 349 lines, nothing else in the file referenced it.
+- **Severity:** —
 
 ### 9.2 REMOVED — the Compose surface no longer ships
 - **Location:** `commonMain/.../App.kt`, `ui/CinemaxShell.kt`, `ui/CinemaxUi.kt`,
@@ -142,6 +146,13 @@ Every finding cites `path:LINE`. "REMOVED" marks a defect that was fixed in this
   the product and one surface is one place to fix a bug. The Kotlin engine the bridge reads
   (addons, Nuvio, stores, torrent) is untouched, and `CinemaxPlayerBridge` stays because
   `MPVPlayer.swift` registers through it.
+- **Second step:** with the sources gone, nothing under `composeApp/src` imported `androidx.compose`,
+  `org.jetbrains.compose`, Coil or a generated compose resource, so the two Compose plugins and
+  the runtime, foundation, material3, ui and Coil dependencies left `composeApp/build.gradle.kts`
+  too. Only what the bridge itself uses stays: serialization, Ktor, `multiplatform-settings`,
+  `kotlinx-datetime`, and the torrent engine.
+- **Measured:** the signed `.ipa` fell from 57,879,128 bytes (build 321) to 35,973,744 (build 322),
+  the same app minus 21,905,384 bytes — the Compose and Coil libraries no build ever showed.
 - **Severity:** —
 
 ### 9.3 REMOVED — `InterfaceSwitch` and its unobserved notification
