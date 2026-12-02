@@ -1088,6 +1088,12 @@ final class CinemaAPI {
         bridge.stopTorrent()
     }
 
+    /// Starts the torrent engine with the app, so its peer discovery is not on
+    /// the critical path of the first magnet the viewer taps.
+    func warmTorrent() {
+        bridge.warmTorrent()
+    }
+
     /// A live source fetch: `onUpdate` fires each time an addon or provider answers,
     /// so the list fills while the slow ones are still thinking. The token it returns
     /// cancels the fetch when the viewer moves on to another title.

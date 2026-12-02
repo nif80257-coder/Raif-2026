@@ -1204,6 +1204,14 @@ class CinemaxAppleBridge {
     }
 
     /**
+     * Starts the torrent engine and its peer discovery at launch, so the first
+     * magnet a viewer taps is not waiting for a cold engine to bootstrap the DHT.
+     */
+    fun warmTorrent() {
+        TorrentEngine.prepare()
+    }
+
+    /**
      * A live version of [loadStreams]. Every addon answers in its own coroutine and
      * the list is handed over the moment that answer lands, so one slow addon never
      * holds back the twelve that already replied. A hard ceiling ends the wait, and

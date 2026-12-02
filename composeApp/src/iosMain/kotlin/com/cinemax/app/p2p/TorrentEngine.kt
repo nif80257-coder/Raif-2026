@@ -27,10 +27,13 @@ import com.cinemax.app.p2p.native.nuvio_engine_torrent_request
 import com.cinemax.app.p2p.native.nuvio_engine_torrent_request_init_sized
 import kotlinx.cinterop.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -50,15 +53,22 @@ private const val REQUEST_TIMEOUT_MS = 90_000L
 /**
  * Trackers every magnet carries. A magnet with no tracker waits for a DHT lookup
  * that can take a minute on a phone connection; these answer in seconds, and the
- * engine adds the peers it learns to the same swarm.
+ * engine adds the peers it learns to the same swarm. The HTTP ones matter on a
+ * mobile network that drops UDP announces, which is most of them.
  */
 private val PUBLIC_TRACKERS = listOf(
     "udp://tracker.opentrackr.org:1337/announce",
     "udp://open.demonii.com:1337/announce",
     "udp://tracker.openbittorrent.com:6969/announce",
     "udp://exodus.desync.com:6969/announce",
-    "udp://tracker.torrent.eu.org:451/announce"
+    "udp://tracker.torrent.eu.org:451/announce",
+    "http://bt1.archive.org:6969/announce",
+    "http://bt2.archive.org:6969/announce",
+    "https://tracker.tamersunion.org:443/announce"
 )
+
+/** How long a stop may wait before the next torrent is prepared over it. */
+private const val STOP_TIMEOUT_MS = 5_000L
 
 /** A torrent that cannot be prepared, with the reason the sheet shows. */
 class TorrentEngineError(message: String) : Exception(message)
@@ -76,10 +86,24 @@ class TorrentEngineError(message: String) : Exception(message)
  * minutes after the player closes, which is what makes "next episode" quick.
  */
 object TorrentEngine {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutex = Mutex()
     private var engine: CPointer<nuvio_engine>? = null
     private var streamId: String? = null
     private val addedTorrents = mutableSetOf<String>()
+
+    /**
+     * Starts the engine and its peer discovery at launch, so the first torrent a
+     * viewer taps does not pay for both: a cold engine bootstraps the DHT when the
+     * magnet arrives, and that bootstrap is most of the wait the sheet showed.
+     */
+    fun prepare() {
+        scope.launch {
+            withContext(Dispatchers.Default) {
+                mutex.withLock { runCatching { ensureEngine() } }
+            }
+        }
+    }
 
     /**
      * Prepares one file inside a torrent and answers with the local link to play.
@@ -113,13 +137,16 @@ object TorrentEngine {
         val active = engine ?: return
         val id = streamId ?: return
         streamId = null
+        // A stop the engine does not answer must not hold the next torrent for the
+        // whole request budget: the command is fire-and-forget, so it is given a
+        // few seconds of its own and its answer is not required.
         runCatching {
             val requestId = memScoped {
                 val output = alloc<ULongVar>()
                 checkStatus(nuvio_engine_stop_stream(active, id, output.ptr))
                 output.value
             }
-            awaitEvent(active, requestId, NUVIO_ENGINE_EVENT_STREAM_STOPPED)
+            awaitEvent(active, requestId, NUVIO_ENGINE_EVENT_STREAM_STOPPED, STOP_TIMEOUT_MS)
         }
     }
 
@@ -214,9 +241,10 @@ object TorrentEngine {
     private suspend fun awaitEvent(
         active: CPointer<nuvio_engine>,
         requestId: ULong,
-        expectedType: UInt
+        expectedType: UInt,
+        timeoutMs: Long = REQUEST_TIMEOUT_MS
     ): NativeEvent {
-        val deadline = Clock.System.now().toEpochMilliseconds() + REQUEST_TIMEOUT_MS
+        val deadline = Clock.System.now().toEpochMilliseconds() + timeoutMs
         while (true) {
             currentCoroutineContext().ensureActive()
             if (Clock.System.now().toEpochMilliseconds() > deadline) {

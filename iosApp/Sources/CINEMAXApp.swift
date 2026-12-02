@@ -164,6 +164,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
         #endif
 
+        // The torrent engine starts with the app too: a cold engine bootstraps its
+        // peer discovery on the first magnet, and that is the wait the sheet showed.
+        CinemaAPI.shared.warmTorrent()
+
         // Asking for the download list restores the transfers on the way in, so a
         // file iOS kept downloading while the app was closed is joined now rather
         // than on the first visit to its tab.
