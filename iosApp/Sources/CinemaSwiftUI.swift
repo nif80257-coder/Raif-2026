@@ -11648,6 +11648,20 @@ struct HypeCard: View {
                             .padding(6)
                     }
                 }
+                // The rating sits on the artwork: it is the one number a viewer
+                // compares between two posters, and the meta line under a title
+                // is read second.
+                .overlay(alignment: .topLeading) {
+                    if let rating = item.rating, !rating.isEmpty {
+                        Text("★ \(rating)")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(.white.opacity(0.92), in: Capsule())
+                            .padding(6)
+                    }
+                }
                 .overlay(alignment: .topTrailing) {
                     if saved {
                         Image(systemName: "heart.fill")
