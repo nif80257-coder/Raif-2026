@@ -7756,6 +7756,9 @@ enum DetailSheet: Identifiable {
     case card(UIImage)
     /// A person from the cast list, opened by the name an addon gave for them.
     case person(String)
+    /// One genre of this title, opened as a grid of everything the installed
+    /// catalogues carry in it.
+    case genre(String)
 
     var id: String {
         switch self {
@@ -7764,6 +7767,7 @@ enum DetailSheet: Identifiable {
         case .web(let url): return "web:" + url.absoluteString
         case .card: return "card"
         case .person(let name): return "person:" + name
+        case .genre(let name): return "genre:" + name
         }
     }
 }
@@ -8032,6 +8036,8 @@ struct DetailView: View {
                 ShareSheet(items: [image])
             case .person(let name):
                 CinemaPersonScreen(name: name)
+            case .genre(let name):
+                CinemaGenreScreen(genre: name, type: model.detail?.item.type ?? item.type)
             }
         }
     }
@@ -8244,7 +8250,13 @@ struct DetailView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(genres.prefix(8), id: \.self) { genre in
-                            CinemaPill(text: genre, tint: CinemaTheme.muted)
+                            Button {
+                                Haptics.select()
+                                detailSheet = .genre(genre)
+                            } label: {
+                                CinemaPill(text: genre, tint: CinemaTheme.accent)
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -19849,6 +19861,254 @@ struct ShelfGridScreen: View {
     }
 }
 
+
+// MARK: - Genre
+
+/// Everything the installed catalogues carry in one genre. A genre pill on a
+/// title's page used to be a label with nothing behind it; it now opens this,
+/// and each catalogue that declares the genre is asked for its first page in
+/// parallel, so the grid is the whole set and not one addon's slice of it.
+struct CinemaGenreScreen: View {
+    let genre: String
+    let type: String
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var items: [CinemaItem] = []
+    @State private var loading = true
+    @State private var failure: String?
+    @State private var query = ""
+    @State private var detailItem: CinemaItem?
+    /// The order the grid is read in, kept between openings.
+    @AppStorage("cinemax.genreSort") private var sort = "new"
+
+    private let sorts: [(id: String, title: String)] = [
+        ("new", "الأحدث"), ("rating", "الأعلى تقييمًا"), ("az", "أبجدي")
+    ]
+
+    private var columns: [GridItem] {
+        [GridItem(.adaptive(minimum: CinemaxPrefs.posterMinWidth), spacing: 12)]
+    }
+
+    private var title: String {
+        type == "series" ? "مسلسلات \(genre)" : "أفلام \(genre)"
+    }
+
+    private var visible: [CinemaItem] {
+        let text = query.trimmingCharacters(in: .whitespaces)
+        let matched = text.isEmpty ? items : items.filter { $0.name.searchContains(text) }
+        switch sort {
+        case "rating":
+            return matched.sorted { ratingValue($0) > ratingValue($1) }
+        case "az":
+            return matched.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        default:
+            return matched.sorted { ($0.releaseInfo ?? "") > ($1.releaseInfo ?? "") }
+        }
+    }
+
+    private func ratingValue(_ item: CinemaItem) -> Double {
+        Double(item.rating?.replacingOccurrences(of: ",", with: ".") ?? "") ?? 0
+    }
+
+    /// Keeps or drops a title from the poster's own long press.
+    private func toggleSaved(_ item: CinemaItem) {
+        Haptics.tap()
+        _ = CinemaAPI.shared.toggleFavorite(item)
+        Task { await HomeModel.shared.load() }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(title)
+                            .font(.system(size: 26, weight: .heavy))
+                            .foregroundStyle(.white)
+                        if !items.isEmpty {
+                            Text("\(items.count) عنوانًا من كل كتالوج يقدّم هذا النوع")
+                                .font(.system(size: 12))
+                                .foregroundStyle(CinemaTheme.muted)
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 6)
+
+                    HStack(spacing: 10) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(CinemaTheme.muted)
+                        TextField("ابحث في هذا النوع", text: $query)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 14))
+                            .foregroundStyle(.white)
+                            .autocorrectionDisabled()
+                        if !query.isEmpty {
+                            Button { query = "" } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(CinemaTheme.muted)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(height: 44)
+                    .background(CinemaTheme.elevated.opacity(0.8), in: Capsule())
+                    .overlay(Capsule().strokeBorder(CinemaTheme.hairline, lineWidth: 1))
+                    .padding(.horizontal, 20)
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(sorts, id: \.id) { option in
+                                Button {
+                                    Haptics.select()
+                                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                                        sort = option.id
+                                    }
+                                } label: {
+                                    Text(option.title)
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(sort == option.id ? .black : .white)
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 8)
+                                        .background {
+                                            Capsule().fill(
+                                                sort == option.id
+                                                    ? CinemaTheme.accent
+                                                    : Color.white.opacity(0.08)
+                                            )
+                                        }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                    }
+
+                    if loading && items.isEmpty {
+                        HStack(spacing: 8) {
+                            ProgressView().tint(CinemaTheme.accent)
+                            Text("جارٍ الجلب من الكتالوجات…")
+                                .font(.system(size: 12))
+                                .foregroundStyle(CinemaTheme.muted)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 40)
+                    }
+
+                    if let failure, !loading {
+                        VStack(spacing: 10) {
+                            Text(failure)
+                                .font(.system(size: 13))
+                                .foregroundStyle(CinemaTheme.muted)
+                                .multilineTextAlignment(.center)
+                            Button {
+                                Haptics.select()
+                                Task { await load() }
+                            } label: {
+                                Text("أعد المحاولة")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.black)
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 8)
+                                    .background(CinemaTheme.accent, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 30)
+                        .padding(.top, 40)
+                    }
+
+                    if !visible.isEmpty {
+                        LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
+                            ForEach(visible) { entry in
+                                PosterCard(
+                                    item: entry,
+                                    width: CinemaxPrefs.posterMinWidth,
+                                    saved: HomeModel.shared.favorites.contains(entry.id),
+                                    onLongClick: { toggleSaved(entry) },
+                                    onOpen: { detailItem = entry }
+                                )
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                    }
+
+                    Spacer(minLength: 40)
+                }
+            }
+            .background(CinemaTheme.canvas.ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
+            .refreshable { await load() }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("تم") { dismiss() }
+                        .foregroundStyle(CinemaTheme.accent)
+                }
+            }
+            .task {
+                if items.isEmpty { await load() }
+            }
+            .fullScreenCover(item: $detailItem) { entry in
+                DetailView(item: entry)
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    /// Every installed catalogue that declares this genre, asked at once. One
+    /// catalogue per addon answers, so a source offering five movie catalogues
+    /// does not put five copies of a title on the grid.
+    private func load() async {
+        loading = true
+        failure = nil
+        let wanted = genre
+        let kind = type
+        let profiles = await CinemaAPI.shared.addonProfiles()
+        var picks: [(addon: String, catalog: String)] = []
+        for profile in profiles {
+            let match = profile.catalogs.first { catalog in
+                catalog.type == kind
+                    && (catalog.genres ?? []).contains {
+                        $0.searchContains(wanted) || wanted.searchContains($0)
+                    }
+            }
+            if let match {
+                picks.append((addon: profile.id, catalog: match.id))
+            }
+        }
+        guard !picks.isEmpty else {
+            failure = "لا كتالوج منزَّل يقدّم نوع «\(wanted)». ثبّت إضافة كتالوج من الإعدادات."
+            loading = false
+            return
+        }
+        var found: [CinemaItem] = []
+        await withTaskGroup(of: [CinemaItem].self) { group in
+            for pick in picks {
+                group.addTask {
+                    let page = try? await CinemaAPI.shared.catalogPage(
+                        addonId: pick.addon,
+                        catalogId: pick.catalog,
+                        type: kind,
+                        skip: 0,
+                        genre: wanted
+                    )
+                    return page?.items ?? []
+                }
+            }
+            for await page in group {
+                found.append(contentsOf: page)
+            }
+        }
+        var seen = Set<String>()
+        items = found.filter { seen.insert($0.id).inserted }
+        if items.isEmpty {
+            failure = "لا عناوين لهذا النوع الآن. جرّب بعد قليل أو أعد المحاولة."
+        }
+        loading = false
+    }
+}
 
 // MARK: - Person
 
