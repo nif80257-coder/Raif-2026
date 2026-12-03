@@ -12253,11 +12253,33 @@ struct HypeCatalogScreen: View {
     let type: String
     @ObservedObject private var model = HomeModel.shared
     @State private var query = ""
+    /// What the viewer asked to see first: the newest, the best rated, or by name.
+    @State private var sort = "new"
     @State private var detailItem: CinemaItem?
 
     private let columns = [GridItem(.adaptive(minimum: 104), spacing: 14)]
 
     private var title: String { type == "movie" ? "أفلام" : "مسلسلات" }
+
+    private let sorts: [(id: String, title: String)] = [
+        ("new", "الأحدث"), ("rating", "الأعلى تقييمًا"), ("az", "أبجدي")
+    ]
+
+    /// The rows in the order the viewer asked for, from what the sources answered.
+    private var sorted: [CinemaItem] {
+        switch sort {
+        case "rating":
+            return items.sorted { ratingValue($0) > ratingValue($1) }
+        case "az":
+            return items.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        default:
+            return items.sorted { ($0.releaseInfo ?? "") > ($1.releaseInfo ?? "") }
+        }
+    }
+
+    private func ratingValue(_ item: CinemaItem) -> Double {
+        Double(item.rating?.replacingOccurrences(of: ",", with: ".") ?? "") ?? 0
+    }
 
     private var items: [CinemaItem] {
         let text = query.trimmingCharacters(in: .whitespaces)
@@ -12306,6 +12328,32 @@ struct HypeCatalogScreen: View {
                 .background(CinemaTheme.elevated.opacity(0.8), in: Capsule())
                 .overlay(Capsule().strokeBorder(CinemaTheme.hairline, lineWidth: 1))
 
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(sorts, id: \.id) { option in
+                            Button {
+                                Haptics.select()
+                                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                                    sort = option.id
+                                }
+                            } label: {
+                                Text(option.title)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(sort == option.id ? .black : .white)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8)
+                                    .background {
+                                        Capsule().fill(
+                                            sort == option.id ? CinemaTheme.accent : Color.white.opacity(0.08)
+                                        )
+                                    }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+
                 if items.isEmpty {
                     HypeEmpty(
                         icon: "square.stack.3d.up",
@@ -12314,7 +12362,7 @@ struct HypeCatalogScreen: View {
                     )
                 } else {
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {
-                        ForEach(items) { item in
+                        ForEach(sorted) { item in
                             HypeCard(item: item, width: 104) {
                                 detailItem = item
                             }
