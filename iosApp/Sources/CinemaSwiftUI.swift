@@ -12254,7 +12254,8 @@ struct HypeCatalogScreen: View {
     @ObservedObject private var model = HomeModel.shared
     @State private var query = ""
     /// What the viewer asked to see first: the newest, the best rated, or by name.
-    @State private var sort = "new"
+    /// Kept between launches, so a page reopens in the order it was left in.
+    @AppStorage("cinemax.catalogSort") private var sort = "new"
     @State private var detailItem: CinemaItem?
 
     private let columns = [GridItem(.adaptive(minimum: 104), spacing: 14)]
@@ -19430,6 +19431,8 @@ struct ShelfGridScreen: View {
     @State private var genre: String?
     /// The year the viewer picked, or nothing for every year on screen.
     @State private var year: Int?
+    /// The order the grid is read in, kept between launches.
+    @AppStorage("cinemax.shelfSort") private var sort = "new"
     @State private var loadingMore = false
     @State private var exhausted = false
     /// The skip the next page is asked at, counted the way the addon counts it.
@@ -19481,6 +19484,43 @@ struct ShelfGridScreen: View {
         return (1900...2100).contains(value) ? value : nil
     }
 
+    private let sorts: [(id: String, title: String)] = [
+        ("new", "الأحدث"), ("rating", "الأعلى تقييمًا"), ("az", "أبجدي")
+    ]
+
+    /// What the viewer asked to see first, from the rows on screen.
+    private var sorted: [CinemaItem] {
+        switch sort {
+        case "rating":
+            return visible.sorted { ratingValue($0) > ratingValue($1) }
+        case "az":
+            return visible.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        default:
+            return visible.sorted { (Self.year(of: $0) ?? 0) > (Self.year(of: $1) ?? 0) }
+        }
+    }
+
+    private func ratingValue(_ item: CinemaItem) -> Double {
+        Double(item.rating?.replacingOccurrences(of: ",", with: ".") ?? "") ?? 0
+    }
+
+    private func sortChip(_ title: String, _ id: String) -> some View {
+        Button {
+            Haptics.select()
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { sort = id }
+        } label: {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(sort == id ? .black : .white)
+                .padding(.horizontal, 13)
+                .padding(.vertical, 7)
+                .background {
+                    Capsule().fill(sort == id ? CinemaTheme.accent : Color.white.opacity(0.08))
+                }
+        }
+        .buttonStyle(.plain)
+    }
+
     private var columns: [GridItem] {
         [GridItem(.adaptive(minimum: CinemaxPrefs.posterMinWidth), spacing: 12)]
     }
@@ -19524,8 +19564,17 @@ struct ShelfGridScreen: View {
                         yearRow
                     }
 
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(sorts, id: \.id) { option in
+                                sortChip(option.title, option.id)
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                    }
+
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
-                        ForEach(visible) { item in
+                        ForEach(sorted) { item in
                             PosterCard(
                                 item: item,
                                 width: CinemaxPrefs.posterMinWidth,
