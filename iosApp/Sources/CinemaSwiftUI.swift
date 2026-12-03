@@ -12385,6 +12385,16 @@ struct HypeCatalogScreen: View {
 struct HypeRecentScreen: View {
     @ObservedObject private var library = LibraryModel.shared
     @State private var detailItem: CinemaItem?
+    /// The order the rows are read in here too, kept between launches.
+    @AppStorage("cinemax.recentSort") private var recentSort = "recent"
+
+    private let recentSorts: [(id: String, title: String)] = [
+        ("recent", "الأحدث"), ("rating", "الأعلى تقييمًا"), ("az", "أبجدي")
+    ]
+
+    private func recentRating(_ item: CinemaItem) -> Double {
+        Double(item.rating?.replacingOccurrences(of: ",", with: ".") ?? "") ?? 0
+    }
 
     private let columns = [GridItem(.adaptive(minimum: 104), spacing: 14)]
 
@@ -12412,8 +12422,48 @@ struct HypeRecentScreen: View {
                         detail: "افتح أي عنوان وابدأ المشاهدة، وسيظهر هنا مع موضع توقفك بالضبط."
                     )
                 } else {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(recentSorts, id: \.id) { option in
+                                Button {
+                                    Haptics.select()
+                                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                                        recentSort = option.id
+                                    }
+                                } label: {
+                                    Text(option.title)
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(recentSort == option.id ? .black : .white)
+                                        .padding(.horizontal, 13)
+                                        .padding(.vertical, 7)
+                                        .background {
+                                            Capsule().fill(
+                                                recentSort == option.id
+                                                    ? CinemaTheme.accent
+                                                    : Color.white.opacity(0.08)
+                                            )
+                                        }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                    }
+
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {
-                        ForEach(library.progress) { entry in
+                        ForEach(
+                            recentSort == "recent"
+                                ? library.progress
+                                : library.progress.sorted { left, right in
+                                    switch recentSort {
+                                    case "rating":
+                                        return recentRating(left.item) > recentRating(right.item)
+                                    default:
+                                        return left.item.name.localizedStandardCompare(right.item.name)
+                                            == .orderedAscending
+                                    }
+                                }
+                        ) { entry in
                             HypeCard(
                                 item: entry.item,
                                 width: 104,
