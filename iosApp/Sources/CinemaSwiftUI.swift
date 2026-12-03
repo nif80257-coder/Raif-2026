@@ -11617,6 +11617,9 @@ struct HypeCard: View {
     var progress: Double = 0
     var saved = false
     let onOpen: () -> Void
+    /// A quick save from the poster itself, so a title is kept or dropped
+    /// without opening it first.
+    var onToggleSaved: (() -> Void)? = nil
 
     /// What VoiceOver reads: the title, the meta line, and how far it was watched.
     private var accessibilityTitle: String {
@@ -11687,6 +11690,18 @@ struct HypeCard: View {
             .frame(width: width, alignment: .leading)
         }
         .buttonStyle(CinemaPressStyle())
+        .contextMenu {
+            if let onToggleSaved {
+                Button {
+                    onToggleSaved()
+                } label: {
+                    Label(
+                        saved ? "إزالة من المحفوظة" : "حفظ",
+                        systemImage: saved ? "heart.slash" : "heart"
+                    )
+                }
+            }
+        }
         // One element for the card, so a screen reader says the title and its
         // meta instead of reading the artwork and each badge separately.
         .accessibilityElement(children: .ignore)
@@ -12282,6 +12297,13 @@ struct HypeCatalogScreen: View {
         Double(item.rating?.replacingOccurrences(of: ",", with: ".") ?? "") ?? 0
     }
 
+    /// Keeps or drops a title from the poster's own long press.
+    private func toggleSaved(_ item: CinemaItem) {
+        Haptics.tap()
+        _ = CinemaAPI.shared.toggleFavorite(item)
+        Task { await HomeModel.shared.load() }
+    }
+
     private var items: [CinemaItem] {
         let text = query.trimmingCharacters(in: .whitespaces)
         var seen = Set<String>()
@@ -12364,9 +12386,13 @@ struct HypeCatalogScreen: View {
                 } else {
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {
                         ForEach(sorted) { item in
-                            HypeCard(item: item, width: 104) {
-                                detailItem = item
-                            }
+                            HypeCard(
+                                item: item,
+                                width: 104,
+                                saved: HomeModel.shared.favorites.contains(item.id),
+                                onOpen: { detailItem = item },
+                                onToggleSaved: { toggleSaved(item) }
+                            )
                         }
                     }
                 }
@@ -12394,6 +12420,13 @@ struct HypeRecentScreen: View {
 
     private func recentRating(_ item: CinemaItem) -> Double {
         Double(item.rating?.replacingOccurrences(of: ",", with: ".") ?? "") ?? 0
+    }
+
+    /// Keeps or drops a title from the poster's own long press.
+    private func toggleSaved(_ item: CinemaItem) {
+        Haptics.tap()
+        _ = CinemaAPI.shared.toggleFavorite(item)
+        Task { await LibraryModel.shared.load() }
     }
 
     private let columns = [GridItem(.adaptive(minimum: 104), spacing: 14)]
@@ -12467,10 +12500,11 @@ struct HypeRecentScreen: View {
                             HypeCard(
                                 item: entry.item,
                                 width: 104,
-                                progress: entry.fraction
-                            ) {
-                                detailItem = entry.item
-                            }
+                                progress: entry.fraction,
+                                saved: HomeModel.shared.favorites.contains(entry.item.id),
+                                onOpen: { detailItem = entry.item },
+                                onToggleSaved: { toggleSaved(entry.item) }
+                            )
                             .contextMenu {
                                 Button(role: .destructive) {
                                     Haptics.tap()
