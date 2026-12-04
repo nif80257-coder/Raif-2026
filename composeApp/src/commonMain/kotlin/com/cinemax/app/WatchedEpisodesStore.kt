@@ -9,15 +9,18 @@ import com.russhwolf.settings.Settings
 class WatchedEpisodesStore(
     private val settings: Settings = Settings()
 ) {
-    fun load(): Set<String> = settings.getStringOrNull(KEY)
+    fun load(): Set<String> = settings.getStringOrNull(key)
         ?.split('\n')
         ?.filter { it.isNotBlank() }
         ?.toSet()
         ?: emptySet()
 
     fun save(ids: Set<String>) {
-        if (ids.isEmpty()) settings.remove(KEY) else settings.putString(KEY, ids.joinToString("\n"))
+        if (ids.isEmpty()) settings.remove(key) else settings.putString(key, ids.joinToString("\n"))
     }
+
+    /** Watched episodes belong to the profile in force. */
+    private val key: String get() = KEY + CinemaxProfiles.suffix
 
     private companion object {
         const val KEY = "cinemax.watched.episodes.v1"

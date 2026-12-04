@@ -1094,6 +1094,17 @@ final class CinemaAPI {
         bridge.warmTorrent()
     }
 
+    /// Points every per-viewer store at one profile: favorites, resume points,
+    /// watched episodes, search history and the home cache.
+    func setProfile(_ id: String) {
+        bridge.setProfile(id: id)
+    }
+
+    /// The profile the engine is reading, so a switch can be confirmed.
+    func profileInForce() -> String {
+        bridge.currentProfile()
+    }
+
     /// A live source fetch: `onUpdate` fires each time an addon or provider answers,
     /// so the list fills while the slow ones are still thinking. The token it returns
     /// cancels the fetch when the viewer moves on to another title.
@@ -11894,6 +11905,8 @@ struct HypeHomeView: View {
         case party
         /// Browse by genre across every installed catalogue.
         case genres
+        /// Who is watching: favorites, history and lists per profile.
+        case profiles
 
         var id: String {
             switch self {
@@ -11901,6 +11914,7 @@ struct HypeHomeView: View {
             case .search: return "search"
             case .party: return "party"
             case .genres: return "genres"
+            case .profiles: return "profiles"
             }
         }
     }
@@ -11960,6 +11974,8 @@ struct HypeHomeView: View {
                 SearchView()
             case .genres:
                 CinemaGenresScreen()
+            case .profiles:
+                CinemaProfilesScreen()
             case .party:
                 WatchPartySheet(pool: model.visibleShelves.flatMap(\.items)) { item in
                     panel = nil
@@ -12000,6 +12016,12 @@ struct HypeHomeView: View {
                         panel = .genres
                     } label: {
                         Label("تصفح بالأنواع", systemImage: "square.grid.2x2")
+                    }
+                    Button {
+                        Haptics.tap()
+                        panel = .profiles
+                    } label: {
+                        Label("الملفات · \(ProfilesStore.shared.current.name)", systemImage: "person.2")
                     }
                     Button {
                         surprise()
@@ -12346,7 +12368,12 @@ struct HypeCatalogScreen: View {
     private func toggleSaved(_ item: CinemaItem) {
         Haptics.tap()
         _ = CinemaAPI.shared.toggleFavorite(item)
-        Task { await HomeModel.shared.load() }
+        Task {
+            await HomeModel.shared.load()
+            // The saved list is a screen of its own; it would show the old set
+            // until the app was relaunched.
+            await LibraryModel.shared.load()
+        }
     }
 
     private var items: [CinemaItem] {
@@ -19953,7 +19980,12 @@ struct CinemaGenreScreen: View {
     private func toggleSaved(_ item: CinemaItem) {
         Haptics.tap()
         _ = CinemaAPI.shared.toggleFavorite(item)
-        Task { await HomeModel.shared.load() }
+        Task {
+            await HomeModel.shared.load()
+            // The saved list is a screen of its own; it would show the old set
+            // until the app was relaunched.
+            await LibraryModel.shared.load()
+        }
     }
 
     var body: some View {
@@ -20199,8 +20231,11 @@ struct CinemaGenreScreen: View {
         var stillMore = false
         for answer in answers.sorted(by: { $0.index < $1.index }) {
             guard let page = answer.page else { continue }
+            // A page with nothing on it advances nothing, so it must not promise
+            // another one: before this, one empty answer kept «مزيد» forever.
+            guard !page.items.isEmpty else { continue }
             if page.hasMore { stillMore = true }
-            if !page.items.isEmpty, answer.index < picks.count {
+            if answer.index < picks.count {
                 picks[answer.index].skip = page.nextSkip ?? (asked[answer.index].skip + page.items.count)
             }
             for item in page.items where seen.insert(item.id).inserted {
@@ -20342,6 +20377,257 @@ struct CinemaPersonScreen: View {
     }
 }
 
+// MARK: - Profiles
+
+/// One viewer on this device: a name and a symbol, nothing else.
+struct CinemaProfile: Identifiable, Codable, Equatable {
+    let id: String
+    var name: String
+    /// The SF Symbol drawn on the profile's key.
+    var symbol: String
+}
+
+/// The people watching on this device. Each one keeps their own favorites,
+/// resume points, watched episodes, lists and search history; add-ons, source
+/// health and downloaded files stay with the device, because they are not one
+/// person's viewing.
+@MainActor
+final class ProfilesStore: ObservableObject {
+    static let shared = ProfilesStore()
+
+    @Published private(set) var profiles: [CinemaProfile] = []
+    @Published private(set) var currentID: String = "main"
+
+    private let listKey = "cinemax.profiles.v1"
+    private let currentKey = "cinemax.profiles.current"
+
+    private init() {
+        if let data = UserDefaults.standard.data(forKey: listKey),
+           let decoded = try? JSONDecoder().decode([CinemaProfile].self, from: data),
+           !decoded.isEmpty {
+            profiles = decoded
+        } else {
+            // The viewer who already used the app keeps the plain keys, so
+            // nothing saved so far is lost when profiles arrive.
+            profiles = [CinemaProfile(id: "main", name: "الأول", symbol: "person.fill")]
+            persist()
+        }
+        let stored = UserDefaults.standard.string(forKey: currentKey) ?? "main"
+        currentID = profiles.contains { $0.id == stored } ? stored : profiles[0].id
+        CinemaAPI.shared.setProfile(currentID)
+    }
+
+    /// Appended to the Swift-side keys; empty for the first profile.
+    var suffix: String { currentID == "main" ? "" : ".p" + currentID }
+
+    var current: CinemaProfile {
+        profiles.first { $0.id == currentID } ?? profiles[0]
+    }
+
+    /// Switches profile and re-reads everything that belongs to one.
+    func select(_ id: String) {
+        guard profiles.contains(where: { $0.id == id }), id != currentID else { return }
+        currentID = id
+        UserDefaults.standard.set(id, forKey: currentKey)
+        CinemaAPI.shared.setProfile(id)
+        ListsStore.shared.reload()
+        Task { await HomeModel.shared.load(force: true) }
+    }
+
+    /// A new profile, with the name the viewer typed. Answers it so the screen
+    /// can switch to what it just made.
+    @discardableResult
+    func add(named raw: String, symbol: String = "person.fill") -> CinemaProfile? {
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, profiles.count < 6 else { return nil }
+        let made = CinemaProfile(id: UUID().uuidString.lowercased(), name: name, symbol: symbol)
+        profiles.append(made)
+        persist()
+        return made
+    }
+
+    func rename(_ id: String, to raw: String) {
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let index = profiles.firstIndex(where: { $0.id == id }) else { return }
+        profiles[index].name = name
+        persist()
+    }
+
+    /// Forgets the profile's name and its place in the list. Its saved data stays
+    /// on the device, and comes back if a profile is made with the same id.
+    func remove(_ id: String) {
+        guard id != "main", profiles.count > 1, let index = profiles.firstIndex(where: { $0.id == id }) else { return }
+        profiles.remove(at: index)
+        persist()
+        if currentID == id {
+            currentID = profiles[0].id
+            UserDefaults.standard.set(currentID, forKey: currentKey)
+            CinemaAPI.shared.setProfile(currentID)
+            ListsStore.shared.reload()
+            Task { await HomeModel.shared.load(force: true) }
+        }
+    }
+
+    private func persist() {
+        if let data = try? JSONEncoder().encode(profiles) {
+            UserDefaults.standard.set(data, forKey: listKey)
+        }
+    }
+}
+
+/// The profile picker: who is watching, and a way to add, rename or drop a name.
+struct CinemaProfilesScreen: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var store = ProfilesStore.shared
+    @State private var adding = false
+    @State private var newName = ""
+    /// The profile being renamed, if any.
+    @State private var renaming: CinemaProfile?
+    @State private var renameText = ""
+
+    private let columns = [GridItem(.adaptive(minimum: 108), spacing: 14)]
+
+    var body: some View {
+        NavigationStack {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("من يشاهد؟")
+                            .font(.system(size: 26, weight: .heavy))
+                            .foregroundStyle(.white)
+                        Text("لكل ملف مفضلته وسجل مشاهدته وقوائمه. الإضافات والتنزيلات تبقى للجهاز.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(CinemaTheme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.top, 6)
+
+                    LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
+                        ForEach(store.profiles) { profile in
+                            profileKey(profile)
+                        }
+                        addKey
+                    }
+
+                    Text("الحذف يزيل الاسم من القائمة فقط؛ ما شاهده الملف يبقى في الجهاز.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(CinemaTheme.tertiary)
+                        .padding(.top, 4)
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 40)
+            }
+            .background(CinemaTheme.canvas.ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("تم") { dismiss() }
+                        .foregroundStyle(CinemaTheme.accent)
+                }
+            }
+            .alert("ملف جديد", isPresented: $adding) {
+                TextField("الاسم", text: $newName)
+                Button("إضافة") {
+                    if let made = store.add(named: newName) {
+                        store.select(made.id)
+                    }
+                    newName = ""
+                }
+                Button("إلغاء", role: .cancel) { newName = "" }
+            } message: {
+                Text("اسم يظهر في شاشة الملفات، حتى ستة ملفات.")
+            }
+            .alert("إعادة تسمية", isPresented: Binding(
+                get: { renaming != nil },
+                set: { if !$0 { renaming = nil } }
+            )) {
+                TextField("الاسم", text: $renameText)
+                Button("حفظ") {
+                    if let profile = renaming { store.rename(profile.id, to: renameText) }
+                    renaming = nil
+                }
+                Button("إلغاء", role: .cancel) { renaming = nil }
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private func profileKey(_ profile: CinemaProfile) -> some View {
+        let chosen = profile.id == store.currentID
+        return Button {
+            Haptics.tap()
+            store.select(profile.id)
+            dismiss()
+        } label: {
+            VStack(spacing: 8) {
+                ZStack {
+                    Circle()
+                        .fill(chosen ? CinemaTheme.accent.opacity(0.22) : CinemaTheme.elevated)
+                        .frame(width: 72, height: 72)
+                    Image(systemName: profile.symbol)
+                        .font(.system(size: 26, weight: .semibold))
+                        .foregroundStyle(chosen ? CinemaTheme.accent : .white.opacity(0.85))
+                    if chosen {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(CinemaTheme.accent)
+                            .offset(x: 26, y: -26)
+                    }
+                }
+                .overlay(Circle().strokeBorder(chosen ? CinemaTheme.accent.opacity(0.6) : CinemaTheme.hairline, lineWidth: 1))
+
+                Text(profile.name)
+                    .font(.system(size: 13, weight: chosen ? .bold : .medium))
+                    .foregroundStyle(chosen ? .white : .white.opacity(0.85))
+                    .lineLimit(1)
+            }
+        }
+        .buttonStyle(CinemaPressStyle())
+        .contextMenu {
+            Button {
+                renameText = profile.name
+                renaming = profile
+            } label: {
+                Label("إعادة تسمية", systemImage: "pencil")
+            }
+            if profile.id != "main" {
+                Button(role: .destructive) {
+                    Haptics.tap()
+                    store.remove(profile.id)
+                } label: {
+                    Label("حذف الملف", systemImage: "trash")
+                }
+            }
+        }
+        .accessibilityLabel(profile.name + (chosen ? "، الملف الحالي" : ""))
+    }
+
+    private var addKey: some View {
+        Button {
+            Haptics.tap()
+            adding = true
+        } label: {
+            VStack(spacing: 8) {
+                ZStack {
+                    Circle()
+                        .fill(CinemaTheme.elevated)
+                        .frame(width: 72, height: 72)
+                    Image(systemName: "plus")
+                        .font(.system(size: 26, weight: .semibold))
+                        .foregroundStyle(CinemaTheme.accent)
+                }
+                .overlay(Circle().strokeBorder(CinemaTheme.hairline, lineWidth: 1))
+
+                Text("ملف جديد")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.85))
+            }
+        }
+        .buttonStyle(CinemaPressStyle())
+        .accessibilityLabel("إضافة ملف")
+    }
+}
+
 // MARK: - My lists
 
 /// A list the viewer keeps: films for Friday, episodes to finish, anything.
@@ -20361,11 +20647,20 @@ final class ListsStore: ObservableObject {
 
     @Published private(set) var lists: [CinemaList] = []
 
-    private let key = "cinemax.lists.v1"
+    /// Lists belong to the profile in force; the first profile keeps the plain key.
+    private var key: String { "cinemax.lists.v1" + ProfilesStore.shared.suffix }
 
     private init() {
+        reload()
+    }
+
+    /// Re-reads the lists of the profile now in force, after a switch.
+    func reload() {
         guard let data = UserDefaults.standard.data(forKey: key),
-              let decoded = try? JSONDecoder().decode([CinemaList].self, from: data) else { return }
+              let decoded = try? JSONDecoder().decode([CinemaList].self, from: data) else {
+            lists = []
+            return
+        }
         lists = decoded
     }
 

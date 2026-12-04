@@ -214,7 +214,22 @@ class CinemaxAppleBridge {
 
     /** The last successful catalogue, so the home never opens empty while it refreshes. */
     fun cachedShelves(): String =
-        NSUserDefaults.standardUserDefaults.stringForKey(SHELVES_CACHE_KEY) ?: "[]"
+        NSUserDefaults.standardUserDefaults.stringForKey(shelvesKey) ?: "[]"
+
+    /**
+     * Switches every per-viewer store — favorites, resume points, watched
+     * episodes, search history and the home cache — to one profile. Add-ons,
+     * source health and downloaded files stay with the device.
+     */
+    fun setProfile(id: String) {
+        CinemaxProfiles.select(id)
+    }
+
+    /** The profile in force, so the interface can confirm what it switched to. */
+    fun currentProfile(): String = CinemaxProfiles.id
+
+    /** One home cache per profile; the first profile keeps the plain key. */
+    private val shelvesKey: String get() = SHELVES_CACHE_KEY + CinemaxProfiles.suffix
 
     /**
      * Two catalogue rows per installed addon — one for films and one for series when
@@ -267,7 +282,7 @@ class CinemaxAppleBridge {
                 // overviews and a real vote average.
                 val payload = json.encodeToString(AppleShelves(tmdbRows() + shelves))
                 if (shelves.isNotEmpty()) {
-                    NSUserDefaults.standardUserDefaults.setObject(payload, SHELVES_CACHE_KEY)
+                    NSUserDefaults.standardUserDefaults.setObject(payload, shelvesKey)
                 }
                 onDone(payload)
             } catch (error: Throwable) {

@@ -35,7 +35,7 @@ class WatchProgressStore(
     private val json = Json { ignoreUnknownKeys = true }
 
     fun load(): List<WatchProgress> = runCatching {
-        json.decodeFromString(ListSerializer(WatchProgress.serializer()), settings.getString(KEY, "[]"))
+        json.decodeFromString(ListSerializer(WatchProgress.serializer()), settings.getString(key, "[]"))
             .filter { it.positionMillis > 0L && it.durationMillis > 0L && it.positionMillis < it.durationMillis }
             .sortedByDescending { it.updatedAtEpochMillis }
             .let { stored ->
@@ -53,21 +53,24 @@ class WatchProgressStore(
         val current = load().filterNot { it.key == progress.key }
         val next = if (progress.positionMillis >= progress.durationMillis - 15_000L) current
             else listOf(progress) + current
-        settings.putString(KEY, json.encodeToString(ListSerializer(WatchProgress.serializer()), next.take(MAX_ITEMS)))
+        settings.putString(key, json.encodeToString(ListSerializer(WatchProgress.serializer()), next.take(MAX_ITEMS)))
     }
 
     fun remove(key: String) {
-        settings.putString(KEY, json.encodeToString(ListSerializer(WatchProgress.serializer()), load().filterNot { it.key == key }))
+        settings.putString(
+            this.key,
+            json.encodeToString(ListSerializer(WatchProgress.serializer()), load().filterNot { it.key == key })
+        )
     }
 
     /** Forgets every resume point, for the "clear playback history" action. */
     fun clear() {
-        settings.remove(KEY)
+        settings.remove(key)
     }
 
     /** Rewrites the whole list, used by the one-time de-duplication on load. */
     private fun saveAll(items: List<WatchProgress>) {
-        settings.putString(KEY, json.encodeToString(ListSerializer(WatchProgress.serializer()), items.take(MAX_ITEMS)))
+        settings.putString(key, json.encodeToString(ListSerializer(WatchProgress.serializer()), items.take(MAX_ITEMS)))
     }
 
     /** Replaces the history with a restored snapshot. */
@@ -77,6 +80,9 @@ class WatchProgressStore(
                 .sortedByDescending { it.updatedAtEpochMillis }
         )
     }
+
+    /** Resume points belong to the profile in force, so the key carries its suffix. */
+    private val key: String get() = KEY + CinemaxProfiles.suffix
 
     private companion object {
         const val KEY = "cinemax.watch.progress.v1"

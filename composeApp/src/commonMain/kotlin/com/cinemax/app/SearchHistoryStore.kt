@@ -7,7 +7,7 @@ class SearchHistoryStore(
     private val settings: Settings = Settings()
 ) {
     fun load(): List<String> = runCatching {
-        settings.getString(KEY, "")
+        settings.getString(key, "")
             .split('\u001f')
             .map { it.trim() }
             .filter { it.isNotEmpty() }
@@ -18,10 +18,13 @@ class SearchHistoryStore(
         if (trimmed.isEmpty()) return
         val next = (listOf(trimmed) + load().filterNot { it.equals(trimmed, ignoreCase = true) })
             .take(MAX_ITEMS)
-        settings.putString(KEY, next.joinToString("\u001f"))
+        settings.putString(key, next.joinToString("\u001f"))
     }
 
-    fun clear() = settings.remove(KEY)
+    fun clear() = settings.remove(key)
+
+    /** One viewer's queries are not another's. */
+    private val key: String get() = KEY + CinemaxProfiles.suffix
 
     private companion object {
         const val KEY = "cinemax.search.history.v1"

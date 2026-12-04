@@ -164,6 +164,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
         #endif
 
+        // The profile is applied before anything reads a favorite or a resume
+        // point: touching the store here is what points the engine at it.
+        _ = ProfilesStore.shared
+
         // The torrent engine starts with the app too: a cold engine bootstraps its
         // peer discovery on the first magnet, and that is the wait the sheet showed.
         CinemaAPI.shared.warmTorrent()
