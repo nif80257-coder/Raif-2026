@@ -11892,12 +11892,15 @@ struct HypeHomeView: View {
         case shelf(Shelf)
         case search
         case party
+        /// Browse by genre across every installed catalogue.
+        case genres
 
         var id: String {
             switch self {
             case .shelf(let shelf): return "shelf:" + shelf.id
             case .search: return "search"
             case .party: return "party"
+            case .genres: return "genres"
             }
         }
     }
@@ -11955,6 +11958,8 @@ struct HypeHomeView: View {
                 })
             case .search:
                 SearchView()
+            case .genres:
+                CinemaGenresScreen()
             case .party:
                 WatchPartySheet(pool: model.visibleShelves.flatMap(\.items)) { item in
                     panel = nil
@@ -11989,6 +11994,12 @@ struct HypeHomeView: View {
                         selection = 4
                     } label: {
                         Label("الأخير", systemImage: "clock")
+                    }
+                    Button {
+                        Haptics.tap()
+                        panel = .genres
+                    } label: {
+                        Label("تصفح بالأنواع", systemImage: "square.grid.2x2")
                     }
                     Button {
                         surprise()
@@ -12035,24 +12046,46 @@ struct HypeHomeView: View {
                     )
                 }
             }
-            Button {
-                Haptics.tap()
-                panel = .search
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 14, weight: .semibold))
-                    Text("ابحث عن فيلم أو مسلسل")
-                        .font(.system(size: 14))
-                    Spacer(minLength: 0)
+            HStack(spacing: 8) {
+                Button {
+                    Haptics.tap()
+                    panel = .search
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 14, weight: .semibold))
+                        Text("ابحث عن فيلم أو مسلسل")
+                            .font(.system(size: 14))
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(CinemaTheme.muted)
+                    .padding(.horizontal, 16)
+                    .frame(height: 44)
+                    .background(CinemaTheme.elevated.opacity(0.8), in: Capsule())
+                    .overlay(Capsule().strokeBorder(CinemaTheme.hairline, lineWidth: 1))
                 }
-                .foregroundStyle(CinemaTheme.muted)
-                .padding(.horizontal, 16)
-                .frame(height: 44)
-                .background(CinemaTheme.elevated.opacity(0.8), in: Capsule())
-                .overlay(Capsule().strokeBorder(CinemaTheme.hairline, lineWidth: 1))
+                .buttonStyle(.plain)
+                // Browsing by genre sits beside the search box: it is the other
+                // way into the catalogue, and it was reachable from nowhere.
+                Button {
+                    Haptics.tap()
+                    panel = .genres
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "square.grid.2x2")
+                            .font(.system(size: 13, weight: .semibold))
+                        Text("الأنواع")
+                            .font(.system(size: 13, weight: .semibold))
+                    }
+                    .foregroundStyle(CinemaTheme.accent)
+                    .padding(.horizontal, 14)
+                    .frame(height: 44)
+                    .background(CinemaTheme.elevated.opacity(0.8), in: Capsule())
+                    .overlay(Capsule().strokeBorder(CinemaTheme.hairline, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("تصفح بالأنواع")
             }
-            .buttonStyle(.plain)
         }
         .padding(.horizontal, 16)
         .padding(.top, 6)
@@ -19876,6 +19909,12 @@ struct CinemaGenreScreen: View {
     @State private var items: [CinemaItem] = []
     @State private var loading = true
     @State private var failure: String?
+    /// The catalogues answering this genre, each with the `skip` its next page is
+    /// asked at, so the grid walks past the first sixty titles of every source.
+    @State private var picks: [(addon: String, catalog: String, skip: Int)] = []
+    @State private var loadingMore = false
+    /// True once every catalogue has handed back its last page.
+    @State private var exhausted = false
     @State private var query = ""
     @State private var detailItem: CinemaItem?
     /// The order the grid is read in, kept between openings.
@@ -20035,6 +20074,41 @@ struct CinemaGenreScreen: View {
                         .padding(.horizontal, 20)
                     }
 
+                    // A genre holds far more than the first page of each source,
+                    // so the grid keeps walking the catalogues while they answer.
+                    if !items.isEmpty {
+                        if exhausted {
+                            Text("هذا كل ما تقدّمه كتالوجاتك في هذا النوع")
+                                .font(.system(size: 11))
+                                .foregroundStyle(CinemaTheme.tertiary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.top, 6)
+                        } else {
+                            Button {
+                                Haptics.tap()
+                                Task { await readMore() }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    if loadingMore {
+                                        ProgressView()
+                                            .tint(.black)
+                                            .scaleEffect(0.8)
+                                    }
+                                    Text(loadingMore ? "جارٍ الجلب…" : "مزيد من العناوين")
+                                        .font(.system(size: 13, weight: .semibold))
+                                }
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 20)
+                                .padding(.vertical, 11)
+                                .background(CinemaTheme.accent, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(loadingMore)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 6)
+                        }
+                    }
+
                     Spacer(minLength: 40)
                 }
             }
@@ -20063,10 +20137,11 @@ struct CinemaGenreScreen: View {
     private func load() async {
         loading = true
         failure = nil
+        exhausted = false
         let wanted = genre
         let kind = type
         let profiles = await CinemaAPI.shared.addonProfiles()
-        var picks: [(addon: String, catalog: String)] = []
+        var found: [(addon: String, catalog: String, skip: Int)] = []
         for profile in profiles {
             let match = profile.catalogs.first { catalog in
                 catalog.type == kind
@@ -20075,38 +20150,66 @@ struct CinemaGenreScreen: View {
                     }
             }
             if let match {
-                picks.append((addon: profile.id, catalog: match.id))
+                found.append((addon: profile.id, catalog: match.id, skip: 0))
             }
         }
+        picks = found
         guard !picks.isEmpty else {
             failure = "لا كتالوج منزَّل يقدّم نوع «\(wanted)». ثبّت إضافة كتالوج من الإعدادات."
             loading = false
             return
         }
-        var found: [CinemaItem] = []
-        await withTaskGroup(of: [CinemaItem].self) { group in
-            for pick in picks {
+        items = []
+        await readMore()
+        if items.isEmpty {
+            failure = "لا عناوين لهذا النوع الآن. جرّب بعد قليل أو أعد المحاولة."
+        }
+        loading = false
+    }
+
+    /// Reads the next page of every catalogue that still has one, so a genre is
+    /// not limited to the first page each source happens to answer with.
+    private func readMore() async {
+        guard !picks.isEmpty else { return }
+        loadingMore = true
+        let wanted = genre
+        let kind = type
+        let asked = picks
+        var answers: [(index: Int, page: CatalogPagePayload?)] = []
+        await withTaskGroup(of: (Int, CatalogPagePayload?).self) { group in
+            for (index, pick) in asked.enumerated() {
+                let skip = pick.skip
                 group.addTask {
                     let page = try? await CinemaAPI.shared.catalogPage(
                         addonId: pick.addon,
                         catalogId: pick.catalog,
                         type: kind,
-                        skip: 0,
+                        skip: skip,
                         genre: wanted
                     )
-                    return page?.items ?? []
+                    return (index, page)
                 }
             }
-            for await page in group {
-                found.append(contentsOf: page)
+            for await answer in group {
+                answers.append(answer)
             }
         }
-        var seen = Set<String>()
-        items = found.filter { seen.insert($0.id).inserted }
-        if items.isEmpty {
-            failure = "لا عناوين لهذا النوع الآن. جرّب بعد قليل أو أعد المحاولة."
+        var seen = Set(items.map(\.id))
+        var grown = items
+        var stillMore = false
+        for answer in answers.sorted(by: { $0.index < $1.index }) {
+            guard let page = answer.page else { continue }
+            if page.hasMore { stillMore = true }
+            if !page.items.isEmpty, answer.index < picks.count {
+                picks[answer.index].skip = page.nextSkip ?? (asked[answer.index].skip + page.items.count)
+            }
+            for item in page.items where seen.insert(item.id).inserted {
+                grown.append(item)
+            }
         }
-        loading = false
+        items = grown
+        exhausted = !stillMore
+        loadingMore = false
     }
 }
 
@@ -22458,3 +22561,238 @@ extension String {
         CinemaSearchText.matches(self, text)
     }
 }
+
+// MARK: - Genres hub
+
+/// Browsing by genre instead of by source: every genre any installed catalogue
+/// declares for films or for series, how many catalogues carry it, and the grid
+/// of its titles behind it. A catalogue that declares no genres is left out
+/// rather than guessed at, and the page says so when that leaves nothing.
+struct CinemaGenresScreen: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var type = "movie"
+    @State private var query = ""
+    @State private var picks: [GenrePick] = []
+    @State private var catalogCount = 0
+    @State private var loading = true
+    @State private var failure: String?
+    @State private var opened: GenreTarget?
+
+    /// One genre, and how many of the installed catalogues answer for it.
+    struct GenrePick: Identifiable {
+        let name: String
+        let sources: Int
+        var id: String { name }
+    }
+
+    /// One genre opened for one type; the two make the identity a sheet needs.
+    struct GenreTarget: Identifiable {
+        let name: String
+        let kind: String
+        var id: String { name + ":" + kind }
+    }
+
+    private var columns: [GridItem] {
+        [GridItem(.adaptive(minimum: 150), spacing: 12)]
+    }
+
+    private var visible: [GenrePick] {
+        let text = query.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty else { return picks }
+        return picks.filter { $0.name.searchContains(text) }
+    }
+
+    private var title: String { type == "series" ? "أنواع المسلسلات" : "أنواع الأفلام" }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(title)
+                            .font(.system(size: 26, weight: .heavy))
+                            .foregroundStyle(.white)
+                        Text(summary)
+                            .font(.system(size: 12))
+                            .foregroundStyle(CinemaTheme.muted)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 6)
+
+                    Picker("النوع", selection: $type) {
+                        Text("أفلام").tag("movie")
+                        Text("مسلسلات").tag("series")
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, 20)
+                    .onChange(of: type) { _, _ in
+                        Haptics.select()
+                        Task { await load() }
+                    }
+
+                    HStack(spacing: 10) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(CinemaTheme.muted)
+                        TextField("ابحث عن نوع", text: $query)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 14))
+                            .foregroundStyle(.white)
+                            .autocorrectionDisabled()
+                        if !query.isEmpty {
+                            Button { query = "" } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(CinemaTheme.muted)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(height: 44)
+                    .background(CinemaTheme.elevated.opacity(0.8), in: Capsule())
+                    .overlay(Capsule().strokeBorder(CinemaTheme.hairline, lineWidth: 1))
+                    .padding(.horizontal, 20)
+
+                    if loading && picks.isEmpty {
+                        HStack(spacing: 8) {
+                            ProgressView().tint(CinemaTheme.accent)
+                            Text("جارٍ قراءة أنواع كتالوجاتك…")
+                                .font(.system(size: 12))
+                                .foregroundStyle(CinemaTheme.muted)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 40)
+                    }
+
+                    if let failure, !loading {
+                        VStack(spacing: 10) {
+                            Text(failure)
+                                .font(.system(size: 13))
+                                .foregroundStyle(CinemaTheme.muted)
+                                .multilineTextAlignment(.center)
+                            Button {
+                                Haptics.select()
+                                Task { await load() }
+                            } label: {
+                                Text("أعد المحاولة")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.black)
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 8)
+                                    .background(CinemaTheme.accent, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 30)
+                        .padding(.top, 40)
+                    }
+
+                    if !visible.isEmpty {
+                        LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
+                            ForEach(visible) { pick in
+                                genreCard(pick)
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                    }
+
+                    Spacer(minLength: 40)
+                }
+            }
+            .background(CinemaTheme.canvas.ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
+            .refreshable { await load() }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("تم") { dismiss() }
+                        .foregroundStyle(CinemaTheme.accent)
+                }
+            }
+            .task {
+                if picks.isEmpty { await load() }
+            }
+            .fullScreenCover(item: $opened) { target in
+                CinemaGenreScreen(genre: target.name, type: target.kind)
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    /// One genre as a card: its name, and how many catalogues answer for it, so
+    /// a genre only one source carries reads differently from a shared one.
+    private func genreCard(_ pick: GenrePick) -> some View {
+        Button {
+            Haptics.tap()
+            opened = GenreTarget(name: pick.name, kind: type)
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Text(pick.name)
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(CinemaTheme.accent)
+                }
+                Text(pick.sources == 1 ? "مصدر واحد" : "\(pick.sources) مصادر")
+                    .font(.system(size: 11))
+                    .foregroundStyle(CinemaTheme.muted)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                CinemaTheme.surface,
+                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(CinemaTheme.hairline, lineWidth: 1)
+            )
+        }
+        .buttonStyle(CinemaPressStyle())
+        .accessibilityLabel("\(pick.name)، \(pick.sources) مصدرًا")
+    }
+
+    private var summary: String {
+        guard !picks.isEmpty else { return "تُقرأ من كتالوجاتك المنزّلة" }
+        return "\(picks.count) نوعًا في \(catalogCount) كتالوجًا"
+    }
+
+    /// The genres are read from the manifests themselves: a catalogue that
+    /// declares `genre` options is the only thing that can answer for one, so a
+    /// genre no catalogue declares is not offered here at all.
+    private func load() async {
+        loading = true
+        failure = nil
+        let kind = type
+        let profiles = await CinemaAPI.shared.addonProfiles()
+        var catalogs = 0
+        var counts: [String: Set<String>] = [:]
+        for profile in profiles {
+            for catalog in profile.catalogs where catalog.type == kind {
+                let genres = (catalog.genres ?? []).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+                guard !genres.isEmpty else { continue }
+                catalogs += 1
+                for genre in genres {
+                    counts[genre, default: []].insert(profile.id)
+                }
+            }
+        }
+        picks = counts
+            .map { GenrePick(name: $0.key, sources: $0.value.count) }
+            .sorted { left, right in
+                left.sources == right.sources
+                    ? left.name.localizedStandardCompare(right.name) == .orderedAscending
+                    : left.sources > right.sources
+            }
+        catalogCount = catalogs
+        if picks.isEmpty {
+            failure = "لا كتالوج منزَّل يعلن أنواعًا لهذا القسم. ثبّت إضافة كتالوج من الإعدادات."
+        }
+        loading = false
+    }
+}
+
