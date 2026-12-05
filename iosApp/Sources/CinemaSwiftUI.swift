@@ -14966,53 +14966,33 @@ struct PlaybackSettings: View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
                 groupHeader("التشغيل التلقائي", "play.circle")
-                Toggle(isOn: $autoplayNext) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("تشغيل الحلقة التالية تلقائيًا")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(.white)
-                        Text("ينتقل المشغّل إلى الحلقة التالية حين تنتهي الحالية")
-                            .font(.system(size: 11))
-                            .foregroundStyle(CinemaTheme.muted)
-                    }
-                }
-                .tint(CinemaTheme.accent)
+                settingRow(
+                    "تشغيل الحلقة التالية تلقائيًا",
+                    "ينتقل المشغّل إلى الحلقة التالية حين تنتهي الحالية",
+                    "play.square.stack",
+                    $autoplayNext
+                )
 
-                Toggle(isOn: $skipIntro) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("زر تخطي المقدمة")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(.white)
-                        Text("يظهر في أول دقيقة ونصف من الأفلام والمسلسلات الطويلة")
-                            .font(.system(size: 11))
-                            .foregroundStyle(CinemaTheme.muted)
-                    }
-                }
-                .tint(CinemaTheme.accent)
+                settingRow(
+                    "زر تخطي المقدمة",
+                    "يظهر في أول دقيقة ونصف من الأفلام والمسلسلات الطويلة",
+                    "forward.end",
+                    $skipIntro
+                )
 
-                Toggle(isOn: $autoSkipIntro) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("تخطي المقدمة تلقائيًا")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(.white)
-                        Text("من TheIntroDB: ينتقل بعد المقدمة الحقيقية لهذا الملف وحده")
-                            .font(.system(size: 11))
-                            .foregroundStyle(CinemaTheme.muted)
-                    }
-                }
-                .tint(CinemaTheme.accent)
+                settingRow(
+                    "تخطي المقدمة تلقائيًا",
+                    "من TheIntroDB: ينتقل بعد المقدمة الحقيقية لهذا الملف وحده",
+                    "wand.and.rays",
+                    $autoSkipIntro
+                )
 
-                Toggle(isOn: $autoSkipCredits) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("تخطي النهاية تلقائيًا")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(.white)
-                        Text("ينتقل إلى الحلقة التالية عند بداية شارة النهاية، من TheIntroDB")
-                            .font(.system(size: 11))
-                            .foregroundStyle(CinemaTheme.muted)
-                    }
-                }
-                .tint(CinemaTheme.accent)
+                settingRow(
+                    "تخطي النهاية تلقائيًا",
+                    "ينتقل إلى الحلقة التالية عند بداية شارة النهاية، من TheIntroDB",
+                    "clock.arrow.circlepath",
+                    $autoSkipCredits
+                )
 
                 VStack(alignment: .leading, spacing: 8) {
                     groupHeader("المشغّل", "rectangle.on.rectangle")
@@ -15119,29 +15099,19 @@ struct PlaybackSettings: View {
                     }
                 }
 
-                Toggle(isOn: $autoHideControls) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("إخفاء أدوات المشغّل تلقائيًا")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(.white)
-                        Text("تختفي الأزرار بعد ثوانٍ من التشغيل، وتعود بنقرة على الصورة")
-                            .font(.system(size: 11))
-                            .foregroundStyle(CinemaTheme.muted)
-                    }
-                }
-                .tint(CinemaTheme.accent)
+                settingRow(
+                    "إخفاء أدوات المشغّل تلقائيًا",
+                    "تختفي الأزرار بعد ثوانٍ من التشغيل، وتعود بنقرة على الصورة",
+                    "eye.slash",
+                    $autoHideControls
+                )
 
-                Toggle(isOn: $autoResume) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("متابعة من موضع التوقف")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(.white)
-                        Text("يفتح المشغّل من حيث توقفت؛ إيقافه يبدأ كل عنوان من أوله")
-                            .font(.system(size: 11))
-                            .foregroundStyle(CinemaTheme.muted)
-                    }
-                }
-                .tint(CinemaTheme.accent)
+                settingRow(
+                    "متابعة من موضع التوقف",
+                    "يفتح المشغّل من حيث توقفت؛ إيقافه يبدأ كل عنوان من أوله",
+                    "arrow.uturn.backward",
+                    $autoResume
+                )
 
                 VStack(alignment: .leading, spacing: 8) {
                     groupHeader("السرعة", "gauge.with.dots.needle.50percent")
@@ -15195,6 +15165,39 @@ struct PlaybackSettings: View {
         .navigationTitle("التشغيل")
         .navigationBarTitleDisplayMode(.inline)
     }
+    /// One switch on the page: a symbol, the setting's name, one line on what it
+    /// decides, and the switch itself — the same shape for every row, so the page
+    /// reads as a list of decisions instead of a column of text blocks.
+    private func settingRow(
+        _ title: String,
+        _ detail: String,
+        _ icon: String,
+        _ value: Binding<Bool>
+    ) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(CinemaTheme.accent)
+                .frame(width: 22)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(.white)
+                Text(detail)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(CinemaTheme.muted)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Toggle("", isOn: value)
+                .labelsHidden()
+                .tint(CinemaTheme.accent)
+        }
+        .padding(.vertical, 8)
+    }
+
     /// A section header: the symbol says what the group decides, and the words
     /// say it once, so a page of switches reads as groups instead of a list.
     private func groupHeader(_ title: String, _ icon: String) -> some View {
