@@ -325,6 +325,16 @@ struct StreamChoice: Identifiable, Codable, Hashable {
     /// A torrent hash the source answered with, when it has no file this app opens.
     var infoHash: String? = nil
     var fileIdx: Int? = nil
+    /// Every addon or provider that answered with this same file: a row the
+    /// engine merged used to lose the fact that three sources carry it.
+    var providers: [String]? = nil
+
+    /// The identity of this source, kept apart from the signature it carries
+    /// today: a link re-signed after an hour is the same link, and a fail-over
+    /// that compares strings could not tell.
+    var fingerprint: String {
+        StreamURL.fingerprint(url, infoHash: infoHash, fileIdx: fileIdx)
+    }
 
     /// True when this row is a file this app can hand to a player: a page opens in
     /// the browser, and a torrent waits for an engine this app does not carry.
@@ -2126,13 +2136,20 @@ final class StreamProber {
         return URLSession(configuration: configuration)
     }()
 
-    func speed(for url: URL) async -> Double? {
+    /// The headers the host demands are sent with the probe: a protected link
+    /// answered 403 to a bare request, so its row showed no speed at all and the
+    /// list ranked the fastest mirror without ever having measured it.
+    func speed(for url: URL, headers: [String: String] = [:]) async -> Double? {
         var request = URLRequest(url: url)
         // An eighth of a megabyte is enough to measure throughput: the probe
         // used to pull half a megabyte from up to eight hosts for one page,
         // which is megabytes of the viewer's data before a single tap.
         request.setValue("bytes=0-131071", forHTTPHeaderField: "Range")
         request.timeoutInterval = 6
+        for (name, value) in headers {
+            guard name.caseInsensitiveCompare("Range") != .orderedSame else { continue }
+            request.setValue(value, forHTTPHeaderField: name)
+        }
         let start = Date()
         do {
             let (data, response) = try await session.data(for: request)
@@ -2149,20 +2166,24 @@ final class StreamProber {
     /// minutes, so reopening a page does not measure the same mirrors again.
     func speeds(for streams: [StreamChoice], limit: Int = 8) async -> [String: Double] {
         var result: [String: Double] = [:]
-        var pending: [String] = []
+        var pending: [(link: String, url: URL, headers: [String: String])] = []
         for stream in streams.prefix(limit) {
             let known = cacheLock.withLock { cache[stream.url] }
             if let entry = known, Date().timeIntervalSince(entry.at) < 600 {
                 result[stream.url] = entry.speed
-            } else if URL(string: stream.url) != nil {
-                pending.append(stream.url)
+            } else if let url = URL(string: stream.url) {
+                pending.append((stream.url, url, stream.headers ?? [:]))
             }
         }
         guard !pending.isEmpty else { return result }
         await withTaskGroup(of: (String, Double?).self) { group in
-            for link in pending {
-                guard let url = URL(string: link) else { continue }
-                group.addTask { (link, await StreamProber.shared.speed(for: url)) }
+            for entry in pending {
+                group.addTask {
+                    (
+                        entry.link,
+                        await StreamProber.shared.speed(for: entry.url, headers: entry.headers)
+                    )
+                }
             }
             for await outcome in group {
                 if let speed = outcome.1 {
@@ -5686,9 +5707,12 @@ final class CinemaxPictureInPicture: NSObject, @preconcurrency AVPictureInPictur
         controller = pip
         let host = Self.host(layer)
         holder = host
-        // The layer lives in the key window, far from the controls but in a view
-        // that is on screen, since PiP ignores a layer outside a window.
-        keyWindow()?.addSubview(host)
+        // The layer lives in a window, far from the controls but on screen,
+        // since PiP ignores a layer outside a window. The key window is not
+        // always there yet: the player is presented as a sheet while the scene
+        // is still settling, and the button used to be offered with nothing
+        // behind it.
+        (keyWindow() ?? anyWindow())?.addSubview(host)
     }
 
     /// Drops the previous job's layer, controller and view: the player it drew
@@ -5709,6 +5733,16 @@ final class CinemaxPictureInPicture: NSObject, @preconcurrency AVPictureInPictur
             .compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive }?
             .keyWindow
+    }
+
+    /// Any window that is on screen, used when the key window has not been made
+    /// yet: without it the hidden layer had no window to sit in and PiP could
+    /// never start.
+    private func anyWindow() -> UIWindow? {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first { !$0.isHidden }
     }
 
     /// Puts the layer into a view so it is a visible part of the window.
@@ -6126,6 +6160,22 @@ struct SystemPlayerScreen: View {
                 startAt: beginAt
             )
         }
+        // The file says it reached its end itself, so the roll-over no longer
+        // waits for the half-second poll to notice: a film paused inside the
+        // last second never rolled at all, and one that ended while the network
+        // stalled rolled into the next episode over a picture nobody saw.
+        .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { note in
+            guard !finished,
+                  let ended = note.object as? AVPlayerItem,
+                  ended === player.currentItem else { return }
+            finished = true
+            saveProgress()
+            if autoplayNext, let next = upNext {
+                roll(to: next)
+            } else {
+                dismiss()
+            }
+        }
         .onDisappear {
             ticker?.invalidate()
             // The system player kept a hidden layer in the window for Picture
@@ -6182,6 +6232,11 @@ struct SystemPlayerScreen: View {
         startMs = max(0, startAt)
         finished = false
         healthRecorded = false
+        // Both counters belong to the stage being opened: left over from the
+        // source before it, the stall counter swapped a fresh link in the first
+        // seconds, and the progress counter wrote a resume point at once.
+        stalledTicks = 0
+        saveTicks = 0
         errorText = nil
         duration = 0
         position = 0
@@ -6204,12 +6259,17 @@ struct SystemPlayerScreen: View {
     }
 
     /// The next link this engine can read, skipping the ones already tried so a
-    /// failure never sends the player back to the host that just died.
+    /// failure never sends the player back to the host that just died. A link is
+    /// remembered by its identity, not by its string: a mirror that answers with
+    /// a renewed token is the same source and is not tried twice, and a link
+    /// whose signature has run out is not offered as a way forward at all.
     private var nextSource: StreamChoice? {
-        let candidates = pool.filter {
-            $0.isPlayable && !attempts.contains($0.url) && $0.url != stageURL
-        }
-        return candidates.first { CinemaxPrefs.systemReadable($0.url) }
+        PlaybackManager.candidate(
+            after: stageURL,
+            in: pool,
+            tried: attempts,
+            readable: CinemaxPrefs.systemReadable
+        )
     }
 
     /// Replaces a dead link with the next source, and only shows the error when
@@ -6295,7 +6355,12 @@ struct SystemPlayerScreen: View {
         nextNote = "جارٍ جلب مصدر \(next.name)…"
         let list = episodes
         Task {
-            let streams = await CinemaAPI.shared.freshStreams(for: next.id, type: type)
+            // A roll-over asks the same aggregator the page asks, so the next
+            // episode's rows are merged and its providers named the same way.
+            let snapshot = await StreamAggregator.shared.refresh(
+                StreamRequest(itemId: next.id, type: type)
+            )
+            let streams = StreamMerge.choices(snapshot.streams)
             let playable = streams.filter { $0.isPlayable }
             // The next file opens best in the engine that reads its container, and
             // the system player only takes what it plays natively.
@@ -6348,19 +6413,19 @@ struct SystemPlayerScreen: View {
     }
 
     private func prepare() {
-        let link: URL
-        if stageURL.hasPrefix("/") {
-            link = URL(fileURLWithPath: stageURL)
-        } else if let remote = URL(string: stageURL) {
-            link = remote
-        } else {
+        // The player of the stage before this one is stopped before it is
+        // replaced: a fail-over replaced the item while the old engine still
+        // ran, which was two soundtracks at once for the moment it took the
+        // old one to be released.
+        player.pause()
+        if !stageURL.hasPrefix("/"), URL(string: StreamURL.sanitised(stageURL)) == nil {
             errorText = "الرابط غير صالح"
             return
         }
-        let asset = stageHeaders.isEmpty
-            ? AVURLAsset(url: link)
-            : AVURLAsset(url: link, options: ["AVURLAssetHTTPHeaderFieldsKey": stageHeaders])
-        let item = AVPlayerItem(asset: asset)
+        // The headers the host demands are baked into the asset itself, and the
+        // `Range` of an addon is dropped with them: a player that cannot pick
+        // its own byte range cannot seek inside the film.
+        let item = PlaybackManager.item(url: stageURL, headers: stageHeaders)
         // The system player has no panel for subtitle styling, so it borrows the
         // colour the libmpv player saved: a viewer who picked yellow expects
         // yellow whichever engine opens the link.
@@ -7593,11 +7658,15 @@ final class DetailModel: ObservableObject {
     @Published var failures: [String] = []
     @Published var error: String?
 
-    /// The fetch currently filling the list, so a new title cancels the old one.
-    private var streamToken: String?
+    /// The live fetch currently filling the list, so a new title cancels the
+    /// old one. Cancelling the task ends the stream, and the aggregator cancels
+    /// the bridge token with it.
+    private var streamTask: Task<Void, Never>?
+    /// The page the list belongs to, so only a completed fetch is remembered
+    /// as fresh.
+    private var lastRequest: StreamRequest?
     /// How long the first source took to appear, which is the number a viewer feels.
     @Published var firstResultSeconds: Double?
-    private var streamStartedAt: Date?
 
     func load(item: CinemaItem) async {
         loading = true
@@ -7627,66 +7696,91 @@ final class DetailModel: ObservableObject {
             loadingStreams = false
             return
         }
-        if let token = streamToken { CinemaAPI.shared.cancelStreams(token) }
-        loadedFor = (id, type, Date())
+        if let previous = streamTask { previous.cancel() }
+        // The page is not marked as loaded here: a fetch that was still filling
+        // when the viewer left used to count as fresh for a minute, so coming
+        // back from the player showed half the sources a title had.
+        let request = StreamRequest(itemId: id, type: type)
+        lastRequest = request
         // A new title starts from an empty list, so the rows on screen never
         // belong to the title before it.
         streams = []
         failures = []
         loadingStreams = true
         firstResultSeconds = nil
-        streamStartedAt = Date()
+        let started = Date()
         EventLog.shared.add("sources", "جلب \(type) \(id)")
-        streamToken = CinemaAPI.shared.streamsFast(
-            for: id,
-            type: type,
-            onUpdate: { [weak self] payload in
-                Task { @MainActor in self?.apply(payload) }
-            },
-            onDone: { [weak self] payload in
-                Task { @MainActor in
-                    self?.apply(payload)
-                    self?.loadingStreams = false
-                    self?.streamToken = nil
-                    EventLog.shared.add(
-                        "sources",
-                        "انتهى: \(payload.streams.count) رابط، \(payload.failures?.count ?? 0) فشل"
-                    )
-                    if let first = payload.failures?.first {
-                        // The page shows one Arabic word per failure; the whole
-                        // message, URL included, is kept here for a report.
-                        EventLog.shared.add("sources", "تفصيل: " + first)
-                    }
-                }
+        streamTask = Task { @MainActor [weak self] in
+            for await snapshot in StreamAggregator.shared.live(request) {
+                guard let self, !Task.isCancelled else { return }
+                self.apply(snapshot, started: started, request: request)
             }
-        )
+            self?.loadingStreams = false
+        }
     }
 
     /// Kept for pull-to-refresh, which asks every source again and waits for the
-    /// last addon before it stops.
+    /// last addon before it stops. The aggregator caps that wait itself, so the
+    /// old loop that polled a bridge token for eighteen seconds is gone.
     func loadStreams(id: String, type: String) async {
-        startStreams(id: id, type: type, force: true)
-        for _ in 0..<120 where streamToken != nil {
-            try? await Task.sleep(nanoseconds: 150_000_000)
-        }
+        streamTask?.cancel()
+        loadingStreams = true
+        firstResultSeconds = nil
+        let request = StreamRequest(itemId: id, type: type)
+        lastRequest = request
+        let started = Date()
+        let snapshot = await StreamAggregator.shared.refresh(request)
+        apply(snapshot, started: started, request: request)
         loadingStreams = false
     }
 
-    /// The bridge always sends the whole ordered list, so this replaces it wholesale
-    /// and keeps the order the scoring already chose.
-    private func apply(_ payload: StreamsPayload) {
-        streams = payload.streams
-        failures = payload.failures ?? []
+    /// Stops the fetch of this page when it closes: the addons were still being
+    /// asked for a list the viewer had already left, and that answer cost the
+    /// next page its turn on the network.
+    func stopFetch() {
+        streamTask?.cancel()
+        streamTask = nil
+        if let key = lastRequest?.key {
+            StreamAggregator.shared.stop(key)
+        }
+    }
+
+    /// The aggregator always sends the whole ordered list, so this replaces it
+    /// wholesale and keeps the order the scoring already chose. The rows are
+    /// merged once here as well: a file three addons carry is one row that
+    /// names all three, and the row keeps the place of the first answer.
+    private func apply(_ snapshot: StreamSnapshot, started: Date, request: StreamRequest) {
+        streams = StreamMerge.choices(snapshot.streams)
+        failures = snapshot.failures
         if !streams.isEmpty {
             loadingStreams = false
-            if firstResultSeconds == nil, let started = streamStartedAt {
+            if firstResultSeconds == nil {
                 let seconds = Date().timeIntervalSince(started)
                 firstResultSeconds = seconds
                 EventLog.shared.add(
                     "sources",
-                    String(format: "أول مصدر بعد %.1f ث (%d رابط)", seconds, payload.streams.count)
+                    String(format: "أول مصدر بعد %.1f ث (%d رابط)", seconds, snapshot.streams.count)
                 )
             }
+        }
+        guard snapshot.finished else { return }
+        loadingStreams = false
+        streamTask = nil
+        // A fetch that the viewer left is not a finished one: its last snapshot
+        // is half a list, and remembering it as fresh is what opened the page
+        // again with half the sources a title had.
+        guard !Task.isCancelled else { return }
+        // Only a completed fetch counts as fresh: a cancelled one is fetched
+        // again rather than reused half-filled.
+        loadedFor = (request.itemId, request.type, Date())
+        EventLog.shared.add(
+            "sources",
+            "انتهى: \(streams.count) رابط، \(failures.count) فشل"
+        )
+        if let first = failures.first {
+            // The page shows one Arabic word per failure; the whole message,
+            // URL included, is kept here for a report.
+            EventLog.shared.add("sources", "تفصيل: " + first)
         }
     }
 }
@@ -7979,6 +8073,12 @@ struct DetailView: View {
             offAddons = SourcePrefs.offAddons
             foldedGroups = SourcePrefs.folded
             addonLatency = SourcePrefs.addonLatency()
+        }
+        .onDisappear {
+            // The page is gone, so the list it was still asking for is stopped:
+            // a fetch that outlives the screen competes with the player for the
+            // same connection and keeps the addons busy for nothing.
+            model.stopFetch()
         }
         .task(id: item.id) {
             similar = await CinemaAPI.shared.similar(item: item)
@@ -8898,7 +8998,9 @@ struct DetailView: View {
         // both players adapt a master playlist themselves; the setting turns the
         // pre-pick back on when a fixed rendition is wanted.
         guard CinemaxPrefs.hlsRendition, HLSParser.shared.isHLS(stream.url) else {
-            playbackEngine = CinemaxPrefs.engine(for: stream.url)
+            // One rule decides the engine for the whole app, including the
+            // subtitle a link would need.
+            playbackEngine = PlaybackManager.engine(for: stream.url)
             withAnimation(.easeInOut(duration: 0.15)) { playing = stream }
             return
         }
@@ -8917,7 +9019,7 @@ struct DetailView: View {
                     chosen.url = resolved.url
                     EventLog.shared.add("hls", "\(resolved.label) ← \(stream.addon)")
                 }
-                playbackEngine = CinemaxPrefs.engine(for: chosen.url)
+                playbackEngine = PlaybackManager.engine(for: chosen.url)
                 opening = false
                 withAnimation(.easeInOut(duration: 0.15)) { playing = chosen }
             }
@@ -9391,6 +9493,14 @@ struct DetailView: View {
         .buttonStyle(.plain)
     }
 
+    /// The providers that carry one row, said after its title: the count pill is
+    /// a symbol on screen and a lone «×3» aloud, so the row names them itself.
+    private func providerNote(_ stream: StreamChoice) -> String {
+        let providers = stream.providers ?? []
+        guard providers.count > 1 else { return "" }
+        return ". متوفر في \(providers.count) مصادر: " + providers.joined(separator: "، ")
+    }
+
     private func sourceRow(_ stream: StreamChoice) -> some View {
         Button {
             Haptics.tap()
@@ -9472,6 +9582,12 @@ struct DetailView: View {
                 if stream.url == pinnedURL {
                     CinemaPill(text: "مثبّت")
                 }
+                // One file three addons answered with is one row: the count says
+                // so, instead of the row implying the first addon is its only
+                // source and hiding the two that also carry it.
+                if let providers = stream.providers, providers.count > 1 {
+                    CinemaPill(text: "×\(providers.count)", tint: CinemaTheme.muted)
+                }
                 if let size = stream.size {
                     CinemaPill(text: size, tint: CinemaTheme.muted)
                 }
@@ -9525,6 +9641,7 @@ struct DetailView: View {
             [stream.addon, stream.title, stream.quality ?? ""]
                 .filter { !$0.isEmpty }
                 .joined(separator: ". ")
+                + providerNote(stream)
         )
         .accessibilityHint("تشغيل هذا المصدر")
         .contextMenu {
@@ -19460,13 +19577,20 @@ enum CinemaxPrefs {
     }
 
     /// True when the system player reads this link natively: an adaptive HLS
-    /// playlist, or an MP4/MOV file. It is the same test the automatic engine
-    /// uses, shown on its own so the player can offer Picture in Picture.
+    /// playlist, or an MP4/MOV file. The test reads the path, not the whole
+    /// string: a signed link carries the name of the file it serves inside its
+    /// query, and a page that happens to mention `mp4` used to be sent to the
+    /// system player, where it failed at once.
     static func systemReadable(_ urlString: String) -> Bool {
         let lowered = urlString.lowercased()
         if lowered.contains(".m3u8") || lowered.contains("format=m3u8") { return true }
-        let path = lowered.split(separator: "?").first.map(String.init) ?? lowered
+        let path = lowered.split(separator: "?", maxSplits: 1).first.map(String.init) ?? lowered
         for suffix in [".mp4", ".m4v", ".mov"] where path.hasSuffix(suffix) { return true }
+        // A host that serves the file through a wrapper is read through the same
+        // test, once, on the link the wrapper names.
+        if let inner = StreamURL.unwrapped(urlString), inner != urlString {
+            return systemReadable(inner)
+        }
         return false
     }
 
@@ -23094,3 +23218,586 @@ struct CinemaGenresScreen: View {
     }
 }
 
+
+
+// MARK: - Stream engine
+
+/// The identity of one source, kept apart from the signature it carries today.
+///
+/// A signed link points at the same file while its token lasts and at a different
+/// string an hour later: comparing two links byte for byte calls one film two
+/// sources, and a fail-over that remembers the dead string happily retries the
+/// host that just refused it under a renewed token. The identity is therefore the
+/// path and the meaningful query, never the session keys, and never the quality
+/// the row happens to print.
+enum StreamURL {
+    /// Query keys that belong to a session, not to a file: they change every
+    /// time the addon signs a link again. Only names that are a session in every
+    /// host are listed: a short key such as `e` or `n` selects a file on some
+    /// panels, and dropping it would merge two episodes into one row.
+    static let sessionKeys: Set<String> = [
+        "tr", "token", "access_token", "sig", "signature", "signature_version",
+        "expires", "expire", "exp", "expiry", "valid_until", "token_expires",
+        "policy", "hdnts", "hdntl"
+    ]
+
+    /// Every wrapper key an addon uses to put the real file inside a query.
+    static let wrapperKeys: Set<String> = [
+        "url", "u", "link", "target", "destination", "dest", "redirect", "to",
+        "src", "file"
+    ]
+
+    /// What a file this app plays can end with. The list is only used to tell a
+    /// file from a page, never to decide which player opens it.
+    static let mediaExtensions: [String] = [
+        ".mp4", ".m4v", ".mov", ".mkv", ".webm", ".m3u8", ".avi", ".ts", ".flv",
+        ".mpg", ".mpeg", ".m2ts", ".srt", ".vtt", ".ass", ".ssa"
+    ]
+
+    /// A link is used exactly as the addon printed it. An addon that escaped its
+    /// own JSON twice answers with `&amp;` or a stray `\/`, and a link in that
+    /// shape is a 404 rather than the file it names: the pair of escapes is
+    /// repaired here, once, before anything else reads the string.
+    static func sanitised(_ raw: String) -> String {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        // `&amp;` first: replacing `&#38;` before it would build a new `&amp;`.
+        let repairs = [("&amp;", "&"), ("&quot;", "\""), ("&#38;", "&"), ("\\/", "/")]
+        for (escaped, plain) in repairs {
+            text = text.replacingOccurrences(of: escaped, with: plain)
+        }
+        return text
+    }
+
+    /// The same source written two ways answers with one string: the scheme and
+    /// the host in lowercase, the default port dropped, the fragment dropped,
+    /// the session keys dropped and the query in a fixed order. The path keeps
+    /// its case, because a path is case sensitive.
+    static func normalised(_ raw: String) -> String {
+        let clean = sanitised(raw)
+        guard var components = URLComponents(string: clean) else {
+            return clean.lowercased()
+        }
+        components.fragment = nil
+        components.scheme = components.scheme?.lowercased()
+        components.host = components.host?.lowercased()
+        if let port = components.port {
+            let defaultPort = components.scheme == "https" ? 443 : 80
+            if port == defaultPort { components.port = nil }
+        }
+        var kept: [URLQueryItem] = []
+        for item in components.queryItems ?? [] {
+            let name = item.name.lowercased()
+            if sessionKeys.contains(name) || name.hasPrefix("utm_") { continue }
+            kept.append(URLQueryItem(name: item.name, value: item.value))
+        }
+        if kept.isEmpty {
+            components.queryItems = nil
+        } else {
+            components.queryItems = kept.sorted { left, right in
+                left.name == right.name
+                    ? (left.value ?? "") < (right.value ?? "")
+                    : left.name < right.name
+            }
+        }
+        return components.string ?? clean
+    }
+
+    /// The hash of a magnet link, so a torrent row and a file row of the same
+    /// release are recognised as one release.
+    static func magnetHash(_ raw: String) -> String? {
+        guard raw.lowercased().hasPrefix("magnet:"),
+              let components = URLComponents(string: raw) else { return nil }
+        for item in components.queryItems ?? [] where item.name.lowercased() == "xt" {
+            guard let value = item.value?.lowercased() else { continue }
+            if value.hasPrefix("urn:btih:") {
+                return String(value.dropFirst("urn:btih:".count))
+            }
+        }
+        return nil
+    }
+
+    /// What makes two rows the same row. A torrent is its hash and its file
+    /// index, because a magnet link carries a tracker list of its own; a file is
+    /// its normalised link.
+    static func fingerprint(_ raw: String, infoHash: String? = nil, fileIdx: Int? = nil) -> String {
+        let named = infoHash?.trimmingCharacters(in: .whitespaces) ?? ""
+        let hash: String? = named.isEmpty ? magnetHash(raw) : named
+        if let hash {
+            return "torrent:" + hash.lowercased() + ":" + String(fileIdx ?? -1)
+        }
+        return "url:" + normalised(raw)
+    }
+
+    /// True when this row cannot be handed to a player at all: a torrent waits
+    /// for an engine this app does not carry, and a page opens in the browser.
+    static func isTorrent(_ raw: String, infoHash: String? = nil) -> Bool {
+        raw.lowercased().hasPrefix("magnet:") || !((infoHash ?? "").isEmpty)
+    }
+
+    static func isHLS(_ raw: String) -> Bool {
+        HLSParser.shared.isHLS(sanitised(raw))
+    }
+
+    /// The moment a signed link stops working, when the link names one.
+    static func expiry(_ raw: String) -> Date? {
+        StreamExpiry.date(in: sanitised(raw))
+    }
+
+    /// True when the signature has already run out, or will within `seconds`.
+    static func isExpiring(_ raw: String, within seconds: TimeInterval = 0) -> Bool {
+        guard let date = expiry(raw) else { return false }
+        return date.timeIntervalSinceNow < seconds
+    }
+
+    /// A host that answers with a page naming the file inside its query instead
+    /// of serving it: the inner link is the one a player can open. Only a
+    /// wrapper that names a file is unwrapped, so a `?url=` pointing at another
+    /// page of the host stays a page.
+    static func unwrapped(_ raw: String) -> String? {
+        let clean = sanitised(raw)
+        guard let components = URLComponents(string: clean),
+              let items = components.queryItems else { return nil }
+        let path = components.path.lowercased()
+        if mediaExtensions.contains(where: { path.hasSuffix($0) }) { return nil }
+        for item in items {
+            guard wrapperKeys.contains(item.name.lowercased()) else { continue }
+            guard let value = item.value, !value.isEmpty else { continue }
+            let inner = sanitised(value.removingPercentEncoding ?? value)
+            guard inner.lowercased().hasPrefix("http") else { continue }
+            if mediaExtensions.contains(where: { inner.lowercased().contains($0) }) {
+                return inner
+            }
+        }
+        return nil
+    }
+}
+
+/// One playable row after Stremio addons, Nuvio providers and direct links were
+/// read into a single shape: its identity, every provider that carries it, the
+/// headers the host demands and the moment its signature runs out.
+struct UnifiedStream: Identifiable, Hashable, Sendable {
+    var url: String
+    var title: String
+    var quality: String?
+    var size: String?
+    /// Referer / User-Agent / Origin a host demands before it serves the file.
+    var headers: [String: String]
+    /// Every addon or provider that answered with this same file.
+    var addons: [String]
+    var infoHash: String?
+    var fileIdx: Int?
+    var externalUrl: String?
+    var note: String?
+    /// When the signature in the link stops working, if it names one.
+    var expiresAt: Date?
+
+    init(
+        url: String,
+        title: String,
+        quality: String? = nil,
+        size: String? = nil,
+        headers: [String: String] = [:],
+        addons: [String] = [],
+        infoHash: String? = nil,
+        fileIdx: Int? = nil,
+        externalUrl: String? = nil,
+        note: String? = nil,
+        expiresAt: Date? = nil
+    ) {
+        self.url = url
+        self.title = title
+        self.quality = quality
+        self.size = size
+        self.headers = headers
+        self.addons = addons
+        self.infoHash = infoHash
+        self.fileIdx = fileIdx
+        self.externalUrl = externalUrl
+        self.note = note
+        self.expiresAt = expiresAt ?? StreamURL.expiry(url)
+    }
+
+    init(_ row: StreamChoice) {
+        self.init(
+            url: row.url,
+            title: row.title,
+            quality: row.quality,
+            size: row.size,
+            headers: row.headers ?? [:],
+            addons: row.providers ?? [row.addon],
+            infoHash: row.infoHash,
+            fileIdx: row.fileIdx,
+            externalUrl: row.externalUrl,
+            note: row.note
+        )
+    }
+
+    var fingerprint: String {
+        StreamURL.fingerprint(url, infoHash: infoHash, fileIdx: fileIdx)
+    }
+
+    var id: String { fingerprint }
+
+    var isTorrent: Bool {
+        StreamURL.isTorrent(url, infoHash: infoHash)
+    }
+
+    /// True when the row can be handed to a player: a page opens in the browser
+    /// and a torrent waits for an engine, so neither reaches it.
+    var isPlayable: Bool {
+        externalUrl == nil && !url.isEmpty && !url.lowercased().hasPrefix("magnet:")
+    }
+
+    var isHLS: Bool { StreamURL.isHLS(url) }
+
+    /// True when the link carries a signature that will run out.
+    var isSigned: Bool { expiresAt != nil }
+
+    var isExpired: Bool {
+        guard let expiresAt else { return false }
+        return expiresAt.timeIntervalSinceNow <= 0
+    }
+
+    /// Every provider that answered with this file, in the order they answered.
+    var providerLabel: String {
+        addons.isEmpty ? "غير معروف" : addons.joined(separator: " · ")
+    }
+
+    /// The single line a row can print under its title.
+    var subtitle: String {
+        var parts: [String] = []
+        if let quality, !quality.isEmpty { parts.append(quality) }
+        if let size, !size.isEmpty { parts.append(size) }
+        if !addons.isEmpty { parts.append(providerLabel) }
+        if isTorrent { parts.append("P2P") }
+        if isExpired { parts.append("انتهت صلاحيته") }
+        if let note, !note.isEmpty { parts.append(note) }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// Reads the answers of every source into one row per file.
+///
+/// The engine behind the bridge already de-duplicates an exact link in silence,
+/// so the surviving row used to lose the fact that three addons carry it, and a
+/// link re-signed after an hour came back as a second row. Merging happens here
+/// once, on the identity of the source, and the row keeps every provider that
+/// answered with it.
+enum StreamMerge {
+    static func merge(_ rows: [StreamChoice]) -> [UnifiedStream] {
+        var order: [String] = []
+        var merged: [String: UnifiedStream] = [:]
+        for row in rows {
+            var stream = UnifiedStream(row)
+            stream.url = StreamURL.sanitised(stream.url)
+            if let page = stream.externalUrl {
+                stream.externalUrl = StreamURL.sanitised(page)
+            }
+            let key = stream.fingerprint
+            guard var known = merged[key] else {
+                merged[key] = stream
+                order.append(key)
+                continue
+            }
+            for addon in stream.addons where !addon.isEmpty && !known.addons.contains(addon) {
+                known.addons.append(addon)
+            }
+            // The richest answer wins each field, and the first row keeps its
+            // place in the list: two sources of one file never reorder a list.
+            if known.size == nil { known.size = stream.size }
+            if known.headers.isEmpty { known.headers = stream.headers }
+            if known.note == nil { known.note = stream.note }
+            if known.quality == nil { known.quality = stream.quality }
+            if known.expiresAt == nil { known.expiresAt = stream.expiresAt }
+            merged[key] = known
+        }
+        return order.compactMap { merged[$0] }
+    }
+
+    static func choices(_ streams: [UnifiedStream]) -> [StreamChoice] {
+        streams.map { choice($0) }
+    }
+
+    static func choice(_ stream: UnifiedStream) -> StreamChoice {
+        StreamChoice(
+            url: stream.url,
+            addon: stream.addons.first ?? "",
+            title: stream.title,
+            quality: stream.quality,
+            headers: stream.headers.isEmpty ? nil : stream.headers,
+            size: stream.size,
+            externalUrl: stream.externalUrl,
+            note: stream.note,
+            infoHash: stream.infoHash,
+            fileIdx: stream.fileIdx,
+            providers: stream.addons.isEmpty ? nil : stream.addons
+        )
+    }
+
+    /// The same merge, kept in the shape the source sheet already draws, so a
+    /// list of rows gains its providers without changing the interface.
+    static func annotate(_ rows: [StreamChoice]) -> [StreamChoice] {
+        choices(merge(rows))
+    }
+}
+
+/// What one page asks for: the title, and how long the list may wait.
+struct StreamRequest: Hashable, Sendable {
+    let itemId: String
+    let type: String
+    /// The whole fetch stops after this long, so a host that never answers
+    /// cannot hold the page for the rest of the session.
+    var deadline: TimeInterval = 20
+    /// Once rows have arrived, the fetch stops this long after the last one: a
+    /// dead addon must not keep the list open until the cap.
+    var quietWindow: TimeInterval = 3
+
+    var key: String { itemId + "|" + type }
+}
+
+/// One answer of a live fetch: the rows that arrived so far, and whether they
+/// are all the rows there will be.
+struct StreamSnapshot: Sendable {
+    var streams: [UnifiedStream]
+    var failures: [String]
+    var finished: Bool
+    var elapsed: TimeInterval
+
+    static let empty = StreamSnapshot(streams: [], failures: [], finished: true, elapsed: 0)
+}
+
+/// Delivers the source list while the slow addons are still thinking.
+///
+/// The bridge already asks every addon and provider at once, so this class does
+/// not ask twice: it reads that answer as a stream, merges every batch into one
+/// row per file, and stops the fetch when it goes quiet instead of when the
+/// slowest host finally gives up. A fetch belongs to one page: another page on
+/// screen keeps its own, and leaving a page cancels only its own answer.
+@MainActor
+final class StreamAggregator {
+    static let shared = StreamAggregator()
+
+    private struct Entry {
+        var snapshot: StreamSnapshot
+        var at: Date
+    }
+
+    private var cache: [String: Entry] = [:]
+    /// One bridge token per page, so a page that rolls into the next episode
+    /// does not cancel the fetch of the page it came from.
+    private var running: [String: String] = [:]
+    private let cacheTTL: TimeInterval = 60
+
+    /// A live fetch for one page. Each batch of rows is handed over the moment
+    /// it lands, so the fastest addon is never held back by the slowest.
+    func live(_ request: StreamRequest) -> AsyncStream<StreamSnapshot> {
+        if let entry = cache[request.key], Date().timeIntervalSince(entry.at) < cacheTTL {
+            let cached = entry.snapshot
+            return AsyncStream { continuation in
+                continuation.yield(cached)
+                continuation.finish()
+            }
+        }
+        return AsyncStream { continuation in
+            let task = Task { @MainActor in
+                await self.run(request) { snapshot in continuation.yield(snapshot) }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in
+                task.cancel()
+                Task { @MainActor in self.cancel(request.key) }
+            }
+        }
+    }
+
+    /// The whole list at once, with the answer kept for a minute skipped: it is
+    /// what pull-to-refresh asks for, and what a link whose signature ran out
+    /// needs before it is handed to a player.
+    func refresh(_ request: StreamRequest) async -> StreamSnapshot {
+        cache.removeValue(forKey: request.key)
+        cancel(request.key)
+        var last = StreamSnapshot.empty
+        for await snapshot in live(request) {
+            last = snapshot
+        }
+        return last
+    }
+
+    /// Stops every fetch on screen, so leaving the page stops asking the addons
+    /// the viewer no longer waits for. Each bridge token is cancelled with it.
+    func stop() {
+        for (_, token) in running {
+            CinemaAPI.shared.cancelStreams(token)
+        }
+        running.removeAll()
+    }
+
+    private func cancel(_ key: String) {
+        guard let token = running.removeValue(forKey: key) else { return }
+        CinemaAPI.shared.cancelStreams(token)
+    }
+
+    /// Stops the fetch of one page only, so closing the details page does not
+    /// cancel the list the player is reading for the next episode.
+    func stop(_ key: String) {
+        cancel(key)
+    }
+
+    /// Reads the bridge's answer as batches, and stops it on its own terms: the
+    /// list ends three seconds after the last row, or at the deadline when
+    /// nothing arrived at all. The bridge's own cap is what stops a single
+    /// addon; this is what stops a list that already has rows from waiting for
+    /// the ones that will never come.
+    private func run(_ request: StreamRequest, emit: @escaping (StreamSnapshot) -> Void) async {
+        cancel(request.key)
+        let started = Date()
+        var lastRowAt = started
+        var merged: [UnifiedStream] = []
+        var failures: [String] = []
+        var done = false
+        var closed = false
+
+        let token = CinemaAPI.shared.streamsFast(
+            for: request.itemId,
+            type: request.type,
+            onUpdate: { payload in
+                Task { @MainActor in
+                    guard !closed else { return }
+                    lastRowAt = Date()
+                    merged = StreamMerge.merge(payload.streams)
+                    failures = payload.failures ?? []
+                    emit(StreamSnapshot(
+                        streams: merged,
+                        failures: failures,
+                        finished: false,
+                        elapsed: Date().timeIntervalSince(started)
+                    ))
+                }
+            },
+            onDone: { payload in
+                Task { @MainActor in
+                    merged = StreamMerge.merge(payload.streams)
+                    failures = payload.failures ?? []
+                    done = true
+                }
+            }
+        )
+        running[request.key] = token
+
+        while !done {
+            if Task.isCancelled { break }
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            if Date().timeIntervalSince(started) > request.deadline { break }
+            if !merged.isEmpty, Date().timeIntervalSince(lastRowAt) > request.quietWindow { break }
+        }
+
+        closed = true
+        if !done, running[request.key] == token {
+            CinemaAPI.shared.cancelStreams(token)
+        }
+        if running[request.key] == token { running.removeValue(forKey: request.key) }
+
+        let snapshot = StreamSnapshot(
+            streams: merged,
+            failures: failures,
+            finished: true,
+            elapsed: Date().timeIntervalSince(started)
+        )
+        if !snapshot.streams.isEmpty {
+            cache[request.key] = Entry(snapshot: snapshot, at: Date())
+        }
+        emit(snapshot)
+    }
+}
+
+/// Everything a player needs from a link before it opens it, and nothing a
+/// screen needs to know: the headers the host demands, the asset they are baked
+/// into, the link that replaces a dead one, and the engine that can caption it.
+enum PlaybackManager {
+    /// A host that compares the agent with the referer refuses `AppleCoreMedia`
+    /// while its own page plays the same file, which is the 403 that used to be
+    /// reported as a dead source. The app sends its own agent only when the
+    /// addon named a referer and no agent: a source that names one keeps it.
+    static let fallbackUserAgent = "CINEMAX/1.1 (iOS)"
+
+    /// The headers handed to a player, cleaned once: empty names and values are
+    /// dropped, and a `Range` of the addon's own is removed because the player
+    /// asks for its own byte ranges on every request and cannot seek inside the
+    /// file otherwise. libmpv drops the same header for the same reason.
+    static func headers(_ given: [String: String]) -> [String: String] {
+        var clean: [String: String] = [:]
+        for (name, value) in given {
+            let key = name.trimmingCharacters(in: .whitespaces)
+            let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !key.isEmpty, !text.isEmpty else { continue }
+            guard key.caseInsensitiveCompare("Range") != .orderedSame else { continue }
+            clean[key] = text
+        }
+        let hasAgent = clean.keys.contains { $0.caseInsensitiveCompare("User-Agent") == .orderedSame }
+        let hasReferer = clean.keys.contains { name in
+            name.caseInsensitiveCompare("Referer") == .orderedSame
+                || name.caseInsensitiveCompare("Origin") == .orderedSame
+        }
+        if !hasAgent, hasReferer {
+            clean["User-Agent"] = fallbackUserAgent
+        }
+        return clean
+    }
+
+    /// The asset the system player opens. The headers are baked in at creation,
+    /// not added to the item afterwards: a header that arrives with the item is
+    /// a header the first request never sent, which is a 403 and a slow fallback.
+    static func asset(url: String, headers: [String: String]) -> AVURLAsset {
+        let clean = StreamURL.sanitised(url)
+        let fields = self.headers(headers)
+        guard !clean.hasPrefix("/") else {
+            return AVURLAsset(url: URL(fileURLWithPath: clean))
+        }
+        guard let link = URL(string: clean) else {
+            return AVURLAsset(url: URL(fileURLWithPath: clean))
+        }
+        guard !fields.isEmpty else { return AVURLAsset(url: link) }
+        return AVURLAsset(url: link, options: ["AVURLAssetHTTPHeaderFieldsKey": fields])
+    }
+
+    /// The item the system player plays, buffered far enough ahead that a phone
+    /// changing network does not stall at the first gap, and not further: a
+    /// longer buffer only fills memory with a film the viewer may not finish.
+    static func item(url: String, headers: [String: String], buffer: TimeInterval = 20) -> AVPlayerItem {
+        let item = AVPlayerItem(asset: asset(url: url, headers: headers))
+        item.preferredForwardBufferDuration = buffer
+        return item
+    }
+
+    /// The link that replaces a dead one. The dead link is remembered by its
+    /// identity and not by its string, so a mirror that answered with a renewed
+    /// token is not handed back to the host that just refused it, and a link
+    /// whose signature has run out is not offered as a way forward.
+    static func candidate(
+        after current: String,
+        in pool: [StreamChoice],
+        tried: Set<String>,
+        readable: (String) -> Bool
+    ) -> StreamChoice? {
+        let currentKey = StreamURL.fingerprint(current)
+        let triedKeys = Set(tried.map { StreamURL.fingerprint($0) })
+        let usable = pool.filter { stream in
+            guard stream.isPlayable, readable(stream.url) else { return false }
+            let key = StreamURL.fingerprint(stream.url, infoHash: stream.infoHash, fileIdx: stream.fileIdx)
+            return key != currentKey && !triedKeys.contains(key)
+        }
+        return usable.first { !StreamURL.isExpiring($0.url, within: 0) }
+    }
+
+    /// The engine one link opens with. A subtitle the viewer picked is a file
+    /// this app adds beside the picture: AVPlayer shows the captions a file
+    /// carries and nothing else, while libmpv reads a side-loaded SRT or VTT
+    /// with its own delay and style. So a link with a chosen subtitle opens
+    /// there, and the container alone no longer decides the engine.
+    static func engine(for url: String, subtitle: String? = nil) -> String {
+        let chosen = CinemaxPrefs.playerEngine
+        guard chosen == "auto" else { return chosen }
+        if let subtitle, !subtitle.trimmingCharacters(in: .whitespaces).isEmpty { return "mpv" }
+        return CinemaxPrefs.systemReadable(url) ? "system" : "mpv"
+    }
+}
