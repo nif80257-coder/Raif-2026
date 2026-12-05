@@ -328,6 +328,8 @@ struct StreamChoice: Identifiable, Codable, Hashable {
     /// Every addon or provider that answered with this same file: a row the
     /// engine merged used to lose the fact that three sources carry it.
     var providers: [String]? = nil
+    /// Subtitle files the source published with this very file, when it did.
+    var subtitles: [InlineSubtitle]? = nil
 
     /// The identity of this source, kept apart from the signature it carries
     /// today: a link re-signed after an hour is the same link, and a fail-over
@@ -468,13 +470,56 @@ struct CatalogPagePayload: Codable {
     let nextSkip: Int?
 }
 
-/// A subtitle one of the installed subtitle addons offers.
+/// A subtitle one of the installed subtitle addons offers for this title.
 struct SubtitleChoice: Identifiable, Codable, Hashable {
     let id: String
     let url: String
     let lang: String
     let label: String
     let addon: String
+}
+
+/// A subtitle a stream answer carries for its own file
+/// (`streams[].subtitles` in the Stremio protocol). It belongs to the release
+/// that was chosen, so the panel offers it before it asks the subtitle addons
+/// anything about the title: a release with burned-in-matching tracks is the one
+/// case where the addons have nothing to add.
+struct InlineSubtitle: Identifiable, Codable, Hashable {
+    let url: String
+    /// The language tag the addon printed ("ar", "en", "pt-BR").
+    let lang: String
+    /// The label the addon gave the track, when it gave one.
+    let label: String?
+
+    var id: String { url }
+
+    /// The row the player's subtitle panel shows for this file.
+    var choice: SubtitleChoice {
+        let text = (label ?? "").trimmingCharacters(in: .whitespaces)
+        return SubtitleChoice(
+            id: "inline:" + url,
+            url: url,
+            lang: lang,
+            label: text.isEmpty ? Self.name(lang) : text,
+            addon: "الملف"
+        )
+    }
+
+    /// A readable name for a tag the addon printed with no label of its own:
+    /// "ar" is «العربية» in the panel, and a tag nobody listed stays as it is.
+    static func name(_ lang: String) -> String {
+        switch lang.lowercased().split(separator: "-").first.map(String.init) ?? lang.lowercased() {
+        case "ar": return "العربية"
+        case "en": return "الإنجليزية"
+        case "fr": return "الفرنسية"
+        case "tr": return "التركية"
+        case "hi": return "الهندية"
+        case "es": return "الإسبانية"
+        case "de": return "الألمانية"
+        case "und": return "غير محددة"
+        default: return lang.uppercased()
+        }
+    }
 }
 
 struct InstalledAddonRow: Identifiable, Codable {
@@ -3761,6 +3806,8 @@ struct PlayerScreen: View {
     var sourceNote: String? = nil
     /// Referer / User-Agent a host demands before it serves the file.
     var headers: [String: String] = [:]
+    /// Subtitle files this release published beside itself, offered first.
+    var inlineSubtitles: [InlineSubtitle] = []
     /// Every source the detail page found, so a dead link can be replaced in place.
     var sources: [StreamChoice] = []
     /// The whole episode list, so the player can roll into the next one.
@@ -5494,19 +5541,26 @@ struct PlayerScreen: View {
         let kind = type
         Task {
             let found = await CinemaAPI.shared.subtitles(itemId: id, type: kind)
-            addonSubtitles = found
+            // The release's own subtitles come first: they belong to the file on
+            // screen, while the add-on answer describes the title. The row of the
+            // source being played is read here, so a fail-over brings the new
+            // file's tracks instead of the dead link's.
+            let playingRow = pool.indices.contains(poolIndex) ? pool[poolIndex] : nil
+            let own = (playingRow?.subtitles ?? inlineSubtitles).map(\.choice)
+            let merged = own + found.filter { fresh in !own.contains(where: { $0.url == fresh.url }) }
+            addonSubtitles = merged
             loadingSubtitles = false
             // An empty answer is not the same as no addon: the panel says which
             // one happened, so the viewer knows what to do next. A message the
             // install button just wrote stays until the answer is not empty.
-            if found.isEmpty {
+            if merged.isEmpty {
                 if subtitleNotice == nil {
                     subtitleNotice = "لا توجد ترجمة لهذا الملف من إضافاتك بعد."
                 }
             } else {
                 subtitleNotice = nil
             }
-            autoPickArabicSubtitle(found)
+            autoPickArabicSubtitle(merged)
         }
     }
 
@@ -8126,6 +8180,7 @@ struct DetailView: View {
                         videoLabel: episode?.name,
                         sourceNote: [choice.addon, choice.quality].compactMap { $0 }.joined(separator: " · "),
                         headers: choice.headers ?? [:],
+                        inlineSubtitles: choice.subtitles ?? [],
                         sources: playableStreams,
                         episodes: model.detail?.episodes ?? [],
                         type: item.type
@@ -23388,6 +23443,8 @@ struct UnifiedStream: Identifiable, Hashable, Sendable {
     var fileIdx: Int?
     var externalUrl: String?
     var note: String?
+    /// Subtitle files the source published beside this release.
+    var subtitles: [InlineSubtitle]
     /// When the signature in the link stops working, if it names one.
     var expiresAt: Date?
 
@@ -23402,6 +23459,7 @@ struct UnifiedStream: Identifiable, Hashable, Sendable {
         fileIdx: Int? = nil,
         externalUrl: String? = nil,
         note: String? = nil,
+        subtitles: [InlineSubtitle] = [],
         expiresAt: Date? = nil
     ) {
         self.url = url
@@ -23414,6 +23472,7 @@ struct UnifiedStream: Identifiable, Hashable, Sendable {
         self.fileIdx = fileIdx
         self.externalUrl = externalUrl
         self.note = note
+        self.subtitles = subtitles
         self.expiresAt = expiresAt ?? StreamURL.expiry(url)
     }
 
@@ -23428,7 +23487,8 @@ struct UnifiedStream: Identifiable, Hashable, Sendable {
             infoHash: row.infoHash,
             fileIdx: row.fileIdx,
             externalUrl: row.externalUrl,
-            note: row.note
+            note: row.note,
+            subtitles: row.subtitles ?? []
         )
     }
 
@@ -23509,6 +23569,9 @@ enum StreamMerge {
             if known.note == nil { known.note = stream.note }
             if known.quality == nil { known.quality = stream.quality }
             if known.expiresAt == nil { known.expiresAt = stream.expiresAt }
+            // A subtitle two mirrors both published is one row, and the first
+            // answer keeps them: the panel must not show the same file twice.
+            if known.subtitles.isEmpty { known.subtitles = stream.subtitles }
             merged[key] = known
         }
         return order.compactMap { merged[$0] }
@@ -23530,7 +23593,8 @@ enum StreamMerge {
             note: stream.note,
             infoHash: stream.infoHash,
             fileIdx: stream.fileIdx,
-            providers: stream.addons.isEmpty ? nil : stream.addons
+            providers: stream.addons.isEmpty ? nil : stream.addons,
+            subtitles: stream.subtitles.isEmpty ? nil : stream.subtitles
         )
     }
 

@@ -89,6 +89,19 @@ data class AppleProgress(
 @Serializable
 data class AppleEpisodes(val episodes: List<AppleItem>)
 
+/**
+ * One subtitle file an answer carries for its own release: the shape Swift's
+ * subtitle panel already draws, so a stream's own tracks are rows like any other.
+ */
+@Serializable
+data class AppleSubtitle(
+    val id: String,
+    val url: String,
+    val lang: String,
+    val label: String,
+    val addon: String
+)
+
 @Serializable
 data class AppleStream(
     val url: String,
@@ -108,7 +121,13 @@ data class AppleStream(
     val infoHash: String? = null,
     val fileIdx: Int? = null,
     /** Why a row cannot be played here, shown instead of dropping it silently. */
-    val note: String? = null
+    val note: String? = null,
+    /**
+     * Subtitle files the source itself published with this release
+     * (`streams[].subtitles` in the protocol). They belong to this file, so the
+     * panel offers them before it asks the subtitle add-ons anything.
+     */
+    val subtitles: List<AppleSubtitle> = emptyList()
 )
 
 @Serializable
@@ -1149,7 +1168,8 @@ class CinemaxAppleBridge {
                 title = stream.title ?: stream.name ?: url,
                 quality = quality,
                 headers = stream.behaviorHints.proxyHeaders?.request ?: emptyMap(),
-                size = sizeLabel(stream.behaviorHints)
+                size = sizeLabel(stream.behaviorHints),
+                subtitles = inlineSubtitles(stream)
             )
         }
         val page = stream.externalUrl
@@ -1176,7 +1196,8 @@ class CinemaxAppleBridge {
                 quality = quality,
                 infoHash = hash,
                 fileIdx = stream.fileIdx,
-                note = "P2P"
+                note = "P2P",
+                subtitles = inlineSubtitles(stream)
             )
         }
         return null
@@ -1569,7 +1590,8 @@ class CinemaxAppleBridge {
                 size = sizeLabel(stream.behaviorHints),
                 infoHash = hash,
                 fileIdx = if (hash == null) null else stream.fileIdx,
-                note = if (url == null) "P2P" else null
+                note = if (url == null) "P2P" else null,
+                subtitles = inlineSubtitles(stream)
             )
         }
     }
@@ -1623,6 +1645,27 @@ class CinemaxAppleBridge {
             ?: return null
         return if (parts.size >= 5) "$imdb:${parts[3]}:${parts[4]}" else imdb
     }
+
+    /**
+     * The subtitle files a source published beside its own file
+     * (`streams[].subtitles`). Stremio add-ons hand the release's subtitles with
+     * the stream, and the app dropped them: the panel then offered only what the
+     * subtitle add-ons answered about the title, never the file's own tracks.
+     */
+    private fun inlineSubtitles(
+        stream: com.cinemax.app.addons.StremioStream
+    ): List<com.cinemax.app.AppleSubtitle> = stream.subtitles.mapNotNull { subtitle ->
+        val url = subtitle.url.trim()
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return@mapNotNull null
+        val lang = subtitle.lang.trim().lowercase().ifEmpty { "und" }
+        com.cinemax.app.AppleSubtitle(
+            id = "inline:" + url,
+            url = url,
+            lang = lang,
+            label = subtitle.label?.trim()?.takeIf { it.isNotEmpty() } ?: lang,
+            addon = "الملف"
+        )
+    }.distinctBy { it.url }
 
     /** A short size label from the hints, or from the byte count when present. */
     private fun sizeLabel(hints: com.cinemax.app.addons.StremioBehaviorHints): String? {
