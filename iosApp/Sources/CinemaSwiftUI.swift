@@ -10317,7 +10317,10 @@ struct SearchView: View {
                 instant = index.search(value)
                 searchTask?.cancel()
                 searchTask = Task {
-                    try? await Task.sleep(nanoseconds: 320_000_000)
+                    // Arabic words are typed letter by letter, and 350 ms is the
+                    // pause that separates one word from the next: asking on every
+                    // letter sent a query per keystroke and cancelled the one before.
+                    try? await Task.sleep(nanoseconds: 350_000_000)
                     guard !Task.isCancelled else { return }
                     // A half-typed query is not a search the viewer made, so it
                     // is no longer written into the recent searches: «م», «مت»,

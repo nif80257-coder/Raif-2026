@@ -58,13 +58,17 @@
 	<!-- A frame grabbed from the player is written to the photo library. -->
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>لحفظ لقطة من الفيلم أو الحلقة في تطبيق الصور عندما تطلب ذلك من المشغّل.</string>
-	<!-- Many of the free sources answer over plain http, and both the system
-	     player and the poster loader refuse a clear channel without this. It is
-	     not a convenience: a large share of the Arabic links are http only, and
-	     without the exception they fail before the first frame. -->
+	<!-- Many of the free sources answer over plain http, but that is no reason
+	     to open every clear channel in the app. The exception is narrowed to the
+	     two places that need it: the player reading a media file, and the in-app
+	     browser opening an addon's own page. Everything else — the addon API,
+	     the posters, the subtitles — is https only, so a source that hands out
+	     a clear-channel script or poster fails here instead of being trusted. -->
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<key>NSAllowsArbitraryLoads</key>
+		<key>NSAllowsArbitraryLoadsInMedia</key>
+		<true/>
+		<key>NSAllowsArbitraryLoadsInWebContent</key>
 		<true/>
 	</dict>
 </dict>

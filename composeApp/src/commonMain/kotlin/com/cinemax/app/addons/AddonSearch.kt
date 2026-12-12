@@ -1,5 +1,6 @@
 package com.cinemax.app.addons
 
+import com.cinemax.app.core.normalizeForSearch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
@@ -103,21 +104,36 @@ private suspend fun searchOneAddon(
     query: String
 ): List<CatalogEntry> {
     val results = mutableListOf<CatalogEntry>()
+    // Arabic is typed two ways for one title ("الأسد" and "الاسد"): the folded
+    // form is asked as a second try, because many catalogs index the folded
+    // spelling and answered nothing to the letters the viewer typed.
+    val folded = normalizeForSearch(query).trim()
     for (catalog in searchableCatalogs(addon, type)) {
-        val items = try {
-            withTimeout(SEARCH_TIMEOUT_MS) {
-                repository.searchCatalog(addon.manifestUrl, catalog.type, catalog.id, query)
-            }
-        } catch (_: TimeoutCancellationException) {
-            emptyList()
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Throwable) {
-            emptyList()
+        var items = searchCatalog(repository, addon, catalog, query)
+        if (items.isEmpty() && folded.isNotEmpty() && folded != query) {
+            items = searchCatalog(repository, addon, catalog, folded)
         }
         items.forEach { item -> results.add(CatalogEntry(addon.id, addon.name, item)) }
     }
     return results
+}
+
+/** One catalog's answer, with a slow addon dropping out instead of holding the list. */
+private suspend fun searchCatalog(
+    repository: AddonRepository,
+    addon: InstalledAddon,
+    catalog: StremioCatalog,
+    query: String
+): List<StremioMetaPreview> = try {
+    withTimeout(SEARCH_TIMEOUT_MS) {
+        repository.searchCatalog(addon.manifestUrl, catalog.type, catalog.id, query)
+    }
+} catch (_: TimeoutCancellationException) {
+    emptyList()
+} catch (error: CancellationException) {
+    throw error
+} catch (_: Throwable) {
+    emptyList()
 }
 
 /** One slow addon drops out of the search instead of holding the whole list. */

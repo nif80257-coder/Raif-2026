@@ -95,3 +95,15 @@ score = وزن الجودة (4K=8، 1080p=6، 720p=4، 480p=2، أخرى=1)
 الترجمات التي يحملها الملف نفسه.
 
 **ما لم يُتحقَّق منه:** لم يُبنَ هذا التغيير (خدمة البناء لم تُجب)، ولا اختبارات جديدة أُضيفت.
+
+## 8) في شجرة العمل، تنتظر بناءً واحدًا (build 341)
+
+| التغيير | الملف | الحالة |
+| --- | --- | --- |
+| `NSAllowsArbitraryLoads` محذوف، وبقي `NSAllowsArbitraryLoadsInMedia` و`NSAllowsArbitraryLoadsInWebContent` | `iosApp/Sources/Info.plist` | غير مُجمَّع |
+| الكتالوج يُسأل مرة ثانية بالنص العربي المطوي (`normalizeForSearch`) حين يرجع فارغًا | `composeApp/src/commonMain/kotlin/com/cinemax/app/addons/AddonSearch.kt` | غير مُجمَّع |
+| مهلة كتابة البحث 350 ms بدل 320، مع إلغاء الطلب الأقدم | `iosApp/Sources/CinemaSwiftUI.swift` | غير مُجمَّع |
+| ترجمات الملف نفسه (`streams[].subtitles`) تُعرض في اللوحة أولًا | `AppleBridge.kt` + `CinemaSwiftUI.swift` | **مُجمَّع ومُتحقَّق في build 340** |
+
+الثمن المعروف لتضييق ATS: صورة ملصق تُقدَّم بـ`http` تفشل الآن، لأنها تُحمَّل بـ`URLSession` ولا يغطيها استثناء الوسائط.
+
