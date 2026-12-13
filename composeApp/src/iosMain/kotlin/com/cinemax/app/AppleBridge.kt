@@ -7,6 +7,7 @@ import com.cinemax.app.addons.StremioMetaPreview
 import com.cinemax.app.addons.createCinemaxHttpClient
 import com.cinemax.app.core.appVersionLabel
 import com.cinemax.app.core.dedupeSources
+import com.cinemax.app.core.imdbIdOf
 import com.cinemax.app.core.parseSuggestedSources
 import com.cinemax.app.core.penalty
 import com.cinemax.app.core.streamBadges
@@ -1647,6 +1648,33 @@ class CinemaxAppleBridge {
     }
 
     /**
+     * The id a subtitle addon matches. Subtitle addons know IMDb ids only, so a
+     * title opened from a provider that lists TMDB ids is resolved first: asking
+     * them with `tmdb:1396:series:1:2` answered nothing at all, which is why no
+     * Arabic subtitle ever reached the player for those titles.
+     */
+    private suspend fun resolveSubtitleId(itemId: String, type: String): String {
+        if (imdbIdOf(itemId) != null) return itemId
+        resolveTmdbStreamId(itemId)?.let { return it }
+        val tmdb = NuvioMediaIds.explicitTmdbId(itemId) ?: return itemId
+        val key = nuvioStore.loadTmdbApiKey()
+        if (key.isBlank()) return itemId
+        val kind = if (type == "series" || type == "episode") "tv" else "movie"
+        val body = try {
+            withTimeoutOrNull(6_000) {
+                tmdbHttp.get("https://api.themoviedb.org/3/$kind/$tmdb/external_ids?api_key=$key")
+                    .bodyAsText()
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Throwable) {
+            null
+        } ?: return itemId
+        val imdb = (Json.parseToJsonElement(body).jsonObject["imdb_id"] as? JsonPrimitive)?.content
+        return imdb?.takeIf { it.startsWith("tt") } ?: itemId
+    }
+
+    /**
      * The subtitle files a source published beside its own file
      * (`streams[].subtitles`). Stremio add-ons hand the release's subtitles with
      * the stream, and the app dropped them: the panel then offered only what the
@@ -1953,13 +1981,16 @@ class CinemaxAppleBridge {
     /** Subtitle addons that answer for this id, gathered in parallel. */
     fun loadSubtitles(itemId: String, type: String, onDone: (String) -> Unit) {
         scope.launch {
+            // The id is resolved once for every addon: a title listed with a TMDB
+            // id is asked about by its IMDb id, which is the only one they know.
+            val subtitleId = resolveSubtitleId(itemId, type)
             val addons = addonStore.load().filter { AddonCapabilities.supports(it, "subtitles", type) }
             val found = coroutineScope {
                 addons.map { addon ->
                     async {
                         val subtitles = try {
                             withTimeoutOrNull(12_000) {
-                                repository.loadSubtitles(addon.manifestUrl, type, itemId)
+                                repository.loadSubtitles(addon.manifestUrl, type, subtitleId)
                             } ?: emptyList()
                         } catch (error: CancellationException) {
                             throw error
@@ -2251,6 +2282,62 @@ class CinemaxAppleBridge {
             addonStore.save(kept)
             repository.clearCaches()
             onDone("{\"updated\":$updated}")
+        }
+    }
+
+    /**
+     * Reads every installed provider repository again and keeps it in place, so a
+     * list that changed on its own host — a new provider, a fixed scraper, a newer
+     * version — reaches the app without the viewer removing it and adding it again.
+     *
+     * The viewer's own switches stay: a provider that was switched off stays off,
+     * and only a provider that is new in the repository is enabled, because one
+     * that was never in the list was never switched off. A host that does not
+     * answer keeps the providers it gave last time instead of emptying them.
+     */
+    fun refreshNuvioRepositories(onDone: (String) -> Unit) {
+        scope.launch {
+            val current = runCatching { nuvioStore.loadRepositories() }.getOrDefault(emptyList())
+            if (current.isEmpty()) {
+                onDone("{\"changed\":0}")
+                return@launch
+            }
+            val keys = runCatching { nuvioStore.loadEnabledProviders() }
+                .getOrDefault(emptySet()).toMutableSet()
+            var changed = 0
+            val kept = current.toMutableList()
+            for (repository in current) {
+                val fresh = try {
+                    withTimeoutOrNull(15_000) { nuvioClient.loadRepository(repository.manifestUrl) }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Throwable) {
+                    null
+                } ?: continue
+                val known = repository.scrapers.map { it.id }.toSet()
+                for (scraper in fresh.scrapers) {
+                    val key = fresh.manifestUrl + "#" + scraper.id
+                    if (scraper.id !in known && scraper.enabled && scraper.runsOnIos) {
+                        keys.add(key)
+                    }
+                }
+                // A provider the repository dropped is removed from the enabled
+                // set with it, so a key nobody offers is not asked again.
+                val present = fresh.scrapers.map { it.id }.toSet()
+                keys.removeAll { key ->
+                    key.startsWith(fresh.manifestUrl + "#") &&
+                        key.removePrefix(fresh.manifestUrl + "#") !in present
+                }
+                val sameVersion = fresh.version == repository.version
+                val sameProviders = present == known
+                if (!sameVersion || !sameProviders) changed += 1
+                kept.removeAll { it.manifestUrl == repository.manifestUrl }
+                kept.add(fresh)
+            }
+            nuvioStore.saveRepositories(kept)
+            nuvioStore.saveEnabledProviders(keys)
+            nuvioClient.clearScriptCache()
+            onDone("{\"changed\":$changed}")
         }
     }
 

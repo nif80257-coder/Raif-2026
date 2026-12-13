@@ -1379,6 +1379,21 @@ final class CinemaAPI {
         }
     }
 
+    /// Reads every installed provider repository again and keeps it in place: a
+    /// repository that changed on its own host arrives without the viewer
+    /// removing it and adding it again, and the providers switched off here stay
+    /// off because the switch is kept by the engine.
+    func refreshNuvioRepositories() async -> Int {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Int, Never>) in
+            let once = CinemaOnce()
+            bridge.refreshNuvioRepositories(onDone: { json in
+                guard once.claim() else { return }
+                let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
+                continuation.resume(returning: (object?["changed"] as? NSNumber)?.intValue ?? 0)
+            })
+        }
+    }
+
     /// How each source has been behaving: average answer time and failures in a row.
     func sourceHealth() async -> [SourceHealthRow] {
         await withCheckedContinuation { (continuation: CheckedContinuation<[SourceHealthRow], Never>) in
@@ -2683,26 +2698,53 @@ enum DailyChecks {
         running = true
         Task {
             let results = await CinemaAPI.shared.checkAddons()
-            record(results)
+            // The check only looks. An addon that really has a newer build is
+            // updated here, in place: the new sources reach the app without the
+            // viewer removing the addon and adding it again.
+            let updated = results.contains(where: \.hasUpdate)
+                ? await CinemaAPI.shared.updateAllAddons()
+                : 0
+            // Provider repositories change on their own hosts too: a new provider
+            // or a fixed scraper arrives without removing the repository.
+            let repositories = await CinemaAPI.shared.refreshNuvioRepositories()
+            record(results, autoUpdated: updated)
+            if updated > 0 || repositories > 0 {
+                // The rows on screen were built from the older lists, so the next
+                // home paints what the refreshed sources answer.
+                HomeModel.shared.resetCache()
+                EventLog.shared.add(
+                    "addons",
+                    "تحديث تلقائي: \(updated) إضافة، \(repositories) مستودعًا"
+                )
+            }
             running = false
         }
     }
 
     /// Writes what a check found, and says so once when an addon really has a
     /// newer build: the daily check used to run silently, so a newer version of
-    /// an installed addon was never mentioned.
-    static func record(_ results: [AddonCheckRow]) {
+    /// an installed addon was never mentioned. When the newer build was applied
+    /// here, the note says it was updated in place instead of asking the viewer
+    /// to remove the addon and add it again.
+    static func record(_ results: [AddonCheckRow], autoUpdated: Int = 0) {
         guard !results.isEmpty else { return }
         UserDefaults.standard.set(Date(), forKey: checkedKey)
         UserDefaults.standard.set(results.filter(\.ok).count, forKey: aliveKey)
         UserDefaults.standard.set(results.count, forKey: totalKey)
         let updates = results.filter(\.hasUpdate).count
-        guard updates > 0, CinemaxPrefs.notifications else { return }
+        guard updates > 0 || autoUpdated > 0, CinemaxPrefs.notifications else { return }
         let content = UNMutableNotificationContent()
-        content.title = "إصدارات جديدة للإضافات"
-        content.body = updates == 1
-            ? "إضافة واحدة لها إصدار جديد — افتح المصادر للتحديث"
-            : "\(updates) إضافات لها إصدار جديد — افتح المصادر للتحديث"
+        if autoUpdated > 0 {
+            content.title = "حُدِّثت الإضافات"
+            content.body = autoUpdated == 1
+                ? "إضافة واحدة صار لها إصدار جديد — حُدِّثت في مكانها"
+                : "\(autoUpdated) إضافات صار لها إصدار جديد — حُدِّثت في مكانها"
+        } else {
+            content.title = "إصدارات جديدة للإضافات"
+            content.body = updates == 1
+                ? "إضافة واحدة لها إصدار جديد — افتح المصادر للتحديث"
+                : "\(updates) إضافات لها إصدار جديد — افتح المصادر للتحديث"
+        }
         content.sound = .default
         // One identifier, so a check tomorrow replaces today's note instead of
         // stacking a second copy of the same news.
