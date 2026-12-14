@@ -1629,6 +1629,8 @@ class CinemaxAppleBridge {
     /**
      * Turns "tmdb:123:series:1:2" into the "tt…:1:2" id stream addons expect.
      * A title without an IMDb id answers null, and the list stays honestly empty.
+     * The lookup is bounded, because every subtitle request waits for it and a
+     * TMDB host that hangs would hold the whole «الترجمة» section with it.
      */
     private suspend fun resolveTmdbStreamId(itemId: String): String? {
         val parts = itemId.split(":")
@@ -1637,10 +1639,15 @@ class CinemaxAppleBridge {
         if (key.isBlank()) return null
         val kind = if (parts[2] == "movie") "movie" else "tv"
         val body = try {
-            tmdbHttp.get("https://api.themoviedb.org/3/$kind/${parts[1]}/external_ids?api_key=$key").bodyAsText()
+            withTimeoutOrNull(6_000) {
+                tmdbHttp.get("https://api.themoviedb.org/3/$kind/${parts[1]}/external_ids?api_key=$key")
+                    .bodyAsText()
+            }
+        } catch (error: CancellationException) {
+            throw error
         } catch (_: Throwable) {
-            return null
-        }
+            null
+        } ?: return null
         val imdb = (Json.parseToJsonElement(body).jsonObject["imdb_id"] as? JsonPrimitive)?.content
             ?.takeIf { it.startsWith("tt") }
             ?: return null
@@ -2331,8 +2338,11 @@ class CinemaxAppleBridge {
                 val sameVersion = fresh.version == repository.version
                 val sameProviders = present == known
                 if (!sameVersion || !sameProviders) changed += 1
-                kept.removeAll { it.manifestUrl == repository.manifestUrl }
-                kept.add(fresh)
+                // The refreshed repository takes the place of the one it replaces,
+                // so the list keeps the order the viewer saved it in instead of
+                // moving every refreshed host to the end on each run.
+                val index = kept.indexOfFirst { it.manifestUrl == repository.manifestUrl }
+                if (index >= 0) kept[index] = fresh else kept.add(fresh)
             }
             nuvioStore.saveRepositories(kept)
             nuvioStore.saveEnabledProviders(keys)
