@@ -12,6 +12,8 @@ import com.nuvio.app.core.poster.CustomPosterUrlRepository
 import com.nuvio.app.core.sync.ProfileSettingsSync
 import com.nuvio.app.core.sync.putSyncOriginClientId
 import com.nuvio.app.core.tracking.ensureTrackingProvidersRegistered
+import com.nuvio.app.features.addons.AddonCatalogExtraValues
+import com.nuvio.app.features.addons.AddonCustomNames
 import com.nuvio.app.features.addons.AddonSilentSourceMemory
 import com.nuvio.app.features.streams.AddonSpeedMemory
 import com.nuvio.app.features.addons.AddonPauseExceptions
@@ -48,10 +50,12 @@ import io.github.jan.supabase.postgrest.rpc
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import com.nuvio.app.core.i18n.localizedUiText
 import kotlinx.serialization.Serializable
@@ -75,9 +79,25 @@ private data class StoredProfilePayload(
 )
 
 object ProfileRepository {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = com.nuvio.app.core.concurrent.appScope(Dispatchers.Default)
     private val log = Logger.withTag("ProfileRepository")
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    /** The first pause of a safe start, so the gate draws before the first store is read. */
+    private const val SafeStartInitialDelayMs = 600L
+
+    /** The pause between two stores in a safe start: long enough for the gate to draw a frame. */
+    private const val SafeStartStepDelayMs = 120L
+
+    /**
+     * How long the profile's stores wait after the profile is entered.
+     *
+     * They belong to the screens behind the gate, not to the gate: starting them in the same pass as
+     * the access code was the heaviest thing a launch did before its first frame, and it was the only
+     * thing between "the code was accepted" and "the app closed". After this pause the main screen is
+     * already on, so a store that ends the process cannot end the entry with it.
+     */
+    private const val ProfileSwitchSettleDelayMs = 1_200L
     private fun localizedString(resource: StringResource, fallback: String): String =
         localizedUiText(fallback) { getString(resource) }
 
@@ -174,11 +194,14 @@ object ProfileRepository {
      * screen the moment the access code was accepted — long enough for the system to close the app
      * with no exception at all, which is why guarding alone did not stop it.
      *
-     * So they now run on the repository's own background scope, one recorded step at a time: a store
-     * that cannot be read leaves its screen at its defaults and named in the launch trail, and the
-     * gate keeps drawing while they load.
+     * So they now start in the repository's own scope after the main screen is drawn, one recorded
+     * step at a time: a store that cannot be read leaves its screen at its defaults and named in the
+     * launch trail, and a store that ends the process can no longer end the launch's entry.
      */
     fun selectProfile(profileIndex: Int) {
+        // The gate writes this before the stores start: if the process is taken down while one of
+        // them runs, the trail names the profile switch rather than the screen that asked for it.
+        LaunchDiagnostics.recordStage("profile:$profileIndex")
         activeProfileIndex = profileIndex
         val selectedProfile = _state.value.profiles.find { it.profileIndex == profileIndex }
         _state.value = _state.value.copy(
@@ -186,84 +209,106 @@ object ProfileRepository {
             hasEverSelectedProfile = selectedProfile != null || _state.value.hasEverSelectedProfile,
         )
         switchProfileStep("persist") { persist() }
-        // On the main queue, where these stores already belong, but one step per pass with a yield
-        // between them: the gate draws its next frame between two stores instead of after thirty.
-        scope.launch(Dispatchers.Main) { startProfileScopedRepositories(profileIndex) }
+        // Not in the pass the access code finishes in: the gate is told the profile is active at once,
+        // and the thirty stores start after the main screen is drawn. Whatever one of them does, it can
+        // no longer happen before the first frame of the screen the code unlocks.
+        LaunchDiagnostics.recordStage("profile switch deferred")
+        scope.launch {
+            delay(ProfileSwitchSettleDelayMs)
+            // The stores keep the queue they were written for; only the moment they start is moved,
+            // so nothing they touch is reached from a thread it was not written for.
+            withContext(Dispatchers.Main) { startProfileScopedRepositories(profileIndex) }
+        }
     }
 
-    /** The thirty stores that belong to a profile, each one restarted on a pass of its own. */
+    /**
+     * The thirty stores that belong to a profile, each one restarted on a pass of its own.
+     *
+     * In a safe start — two launches in a row that ended before the home screen — the pass waits
+     * first so the gate draws, and every store waits long enough for a frame between them. A store
+     * that ends the process is then named by the stage written before it, instead of taking the launch
+     * down before anything at all is drawn. The price is a switch that takes a few seconds longer, and
+     * it is paid only while the app is recovering.
+     */
     private suspend fun startProfileScopedRepositories(profileIndex: Int) {
+        val paced = LaunchDiagnostics.consecutiveFailedLaunches() >= 2
+        if (paced) delay(SafeStartInitialDelayMs)
         switchProfileStep("poster urls") { CustomPosterUrlRepository.onProfileChanged() }
-        yield()
+        profileSwitchPause(paced)
         switchProfileStep("watched") { WatchedRepository.onProfileChanged(profileIndex) }
-        yield()
+        profileSwitchPause(paced)
         switchProfileStep("tracking settings") { TrackingSettingsRepository.onProfileChanged() }
-        yield()
+        profileSwitchPause(paced)
         switchProfileStep("tracking providers") { ensureTrackingProvidersRegistered() }
-        yield()
+        profileSwitchPause(paced)
         switchProfileStep("tracking registry") { TrackingProviderRegistry.onProfileChanged() }
-        yield()
+        profileSwitchPause(paced)
         switchProfileStep("library") { LibraryRepository.onProfileChanged(profileIndex) }
-        yield()
+        profileSwitchPause(paced)
         switchProfileStep("library display") { LibraryDisplaySettingsRepository.onProfileChanged() }
-        yield()
+        profileSwitchPause(paced)
         switchProfileStep("watch progress") { WatchProgressRepository.onProfileChanged(profileIndex) }
-        yield()
+        profileSwitchPause(paced)
         switchProfileStep("addons") { AddonRepository.onProfileChanged(profileIndex) }
-        yield()
+        profileSwitchPause(paced)
         if (com.nuvio.app.core.build.AppFeaturePolicy.pluginsEnabled) {
             switchProfileStep("plugins") { PluginRepository.onProfileChanged(profileIndex) }
-            yield()
+            profileSwitchPause(paced)
         }
         switchProfileStep("theme") { ThemeSettingsRepository.onProfileChanged() }
-        yield()
+        profileSwitchPause(paced)
         switchProfileStep("poster cards") { PosterCardStyleRepository.onProfileChanged() }
-        yield()
+        profileSwitchPause(paced)
         switchProfileStep("card depth") { CardDepthStyleRepository.onProfileChanged() }
-        yield()
+        profileSwitchPause(paced)
         switchProfileStep("player settings") { PlayerSettingsRepository.onProfileChanged() }
-        yield()
+        profileSwitchPause(paced)
         switchProfileStep("stream badges") { StreamBadgeSettingsRepository.onProfileChanged() }
-        yield()
+        profileSwitchPause(paced)
         switchProfileStep("p2p settings") { P2pSettingsRepository.onProfileChanged() }
-        yield()
+        profileSwitchPause(paced)
         switchProfileStep("home catalogs") { HomeCatalogSettingsRepository.onProfileChanged() }
-        yield()
+        profileSwitchPause(paced)
         switchProfileStep("home") { HomeRepository.clear() }
-        yield()
+        profileSwitchPause(paced)
         switchProfileStep("meta screen") { MetaScreenSettingsRepository.onProfileChanged() }
-        yield()
+        profileSwitchPause(paced)
         switchProfileStep("episode shuffle") {
             com.nuvio.app.features.shuffle.EpisodeShuffleRepository.onProfileChanged()
         }
-        yield()
+        profileSwitchPause(paced)
         switchProfileStep("continue watching preferences") {
             ContinueWatchingPreferencesRepository.onProfileChanged()
         }
-        yield()
+        profileSwitchPause(paced)
         switchProfileStep("continue watching cache") {
             com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentCache.onProfileChanged()
         }
-        yield()
+        profileSwitchPause(paced)
         switchProfileStep("release notifications") { EpisodeReleaseNotificationsRepository.onProfileChanged() }
-        yield()
+        profileSwitchPause(paced)
         switchProfileStep("tmdb") { TmdbSettingsRepository.onProfileChanged() }
-        yield()
+        profileSwitchPause(paced)
         switchProfileStep("mdblist") { MdbListSettingsRepository.onProfileChanged() }
-        yield()
+        profileSwitchPause(paced)
         switchProfileStep("search history") { SearchHistoryRepository.onProfileChanged() }
-        yield()
+        profileSwitchPause(paced)
         switchProfileStep("search") { SearchRepository.reset() }
-        yield()
+        profileSwitchPause(paced)
         switchProfileStep("collections") { CollectionRepository.onProfileChanged() }
-        yield()
+        profileSwitchPause(paced)
         switchProfileStep("collection settings") { CollectionMobileSettingsRepository.onProfileChanged() }
-        yield()
+        profileSwitchPause(paced)
         switchProfileStep("downloads") { DownloadsRepository.onProfileChanged() }
-        yield()
+        profileSwitchPause(paced)
         switchProfileStep("servers") { ServerRepository.onProfileChanged() }
-        yield()
+        profileSwitchPause(paced)
         switchProfileStep("profile settings sync") { ProfileSettingsSync.onProfileChanged() }
+    }
+
+    /** Ends one pass of a profile switch: a frame in an ordinary launch, a longer pause in a safe start. */
+    private suspend fun profileSwitchPause(paced: Boolean) {
+        if (paced) delay(SafeStartStepDelayMs) else yield()
     }
 
     suspend fun pushProfiles(profiles: List<ProfilePushPayload>) {
@@ -364,6 +409,10 @@ object ProfileRepository {
         // The exceptions belong to the profile's own add-on list; a profile that comes back with
         // the same index must not inherit pauses it never asked for.
         AddonPauseExceptions.clear(profileIndex)
+        // The names the viewer gave the sources belong to the profile's own add-on list.
+        AddonCustomNames.clear(profileIndex)
+        // So do the catalog values chosen on those sources.
+        AddonCatalogExtraValues.clearProfile(profileIndex)
         // The measured source speeds belong to the profile's own add-on list as well.
         AddonSpeedMemory.clear(profileIndex)
         // So do the counts of sources that answered with nothing.
@@ -719,6 +768,10 @@ data class ProfileLockState(
  * names the step so the cause can be fixed rather than guessed at.
  */
 private fun switchProfileStep(step: String, block: () -> Unit) {
+    // Written before the store runs, not only when it fails: a process stopped without an
+    // exception — a memory kill, a watchdog stop, a fault below the runtime — leaves no stack, and
+    // the stage is then the only thing that says which store was running when it ended.
+    LaunchDiagnostics.recordStage("switch:$step")
     val failure = runCatching(block).exceptionOrNull() ?: return
     LaunchDiagnostics.recordCrashText(
         "profile switch '$step' failed: ${failure::class.simpleName}: ${failure.message}",

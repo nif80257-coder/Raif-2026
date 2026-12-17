@@ -175,6 +175,9 @@ internal object StreamListEngine {
         streamAddons.forEach { addon ->
             val isBackup = addon.addonId in backupAddonIds
             scope.launch {
+                // Written from the timed request below, and read after the group is published to
+                // name a source that took long enough to bound the sheet.
+                var elapsedMs = 0L
                 // A payload from the last two minutes is an answer already fetched: showing it costs
                 // no request, so holding it back would lose a free link.
                 if (isBackup && reusablePayloads[addon.addonId] == null && !askBackups.await()) {
@@ -219,7 +222,6 @@ internal object StreamListEngine {
                 )
                 log.d { "Fetching streams from ${url.substringAfter("://").substringBefore('/')}" }
 
-                var elapsedMs = 0L
                 val outcome = streamSourceFetchSemaphore.withPermit {
                     val requestStartedAt = TimeSource.Monotonic.markNow()
                     try {
@@ -227,7 +229,9 @@ internal object StreamListEngine {
                             val payload = fetchStreamSourcePayload(
                                 url = url,
                                 forceRefresh = forceRefresh,
-                                timeoutMs = streamSourceTimeoutMs(measuredSpeeds[addon.manifestUrl]),
+                                timeoutMs = streamSourceTimeoutMs(
+                                    averageElapsedMs = measuredSpeeds[addon.manifestUrl],
+                                ),
                             )
                             StreamResponseCache.save(
                                 profileId = profileId,
@@ -300,6 +304,12 @@ internal object StreamListEngine {
                         )
                     },
                 )
+                // A source this slow is the one that bounds the sheet: naming it in the developer
+                // log is what says which path is worth working on next, instead of guessing from
+                // the list. It is a debug line only — nothing reads it and no screen changes.
+                if (elapsedMs >= BACKUP_SOURCE_SLOW_MS) {
+                    log.d { "Slow source ${addon.addonName}: ${elapsedMs}ms for $contentKey" }
+                }
                 publish(StreamLoadCompletion.Addon(group))
                 if (!isBackup) {
                     mainAnswers.trySend(group.streams.count { stream -> stream.hasPlayableSource })

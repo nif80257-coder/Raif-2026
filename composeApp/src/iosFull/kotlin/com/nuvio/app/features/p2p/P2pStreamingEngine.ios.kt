@@ -66,6 +66,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSHomeDirectory
 import platform.Foundation.NSLog
@@ -76,6 +77,25 @@ private const val CacheStatsPollIntervalMs = 1_000L
 // 256 MB of in-memory piece cache: playback reads recent pieces straight from RAM instead of
 // going back to disk, which removes most of the stutter on high-bitrate torrents.
 private const val MemoryCacheCapacityBytes = 256L * 1024L * 1024L
+
+/**
+ * How long a swarm is given to hand over the torrent's metadata.
+ *
+ * A hash with no reachable peer never answers at all, and the engine's own wait is unbounded:
+ * the source sheet stayed on its spinner while the rest of the list was ready. Fifteen seconds
+ * is longer than a healthy swarm needs on a mobile link, so a hash that outlives it is one the
+ * next candidate should be tried for.
+ */
+private const val MetadataReadyTimeoutMs = 15_000L
+
+/**
+ * How long the stream route is given to become readable.
+ *
+ * The engine answers `STREAM_PREPARED` once the start of the file is contiguous on disk, so this
+ * is the piece wait, not a connection wait: a film on a swarm of a few peers can still start its
+ * first seconds within it, while a dead swarm would hold the player black indefinitely.
+ */
+private const val PrepareStreamTimeoutMs = 30_000L
 
 actual object P2pStreamingEngine {
     private data class EngineConfigurationKey(
@@ -402,9 +422,12 @@ actual object P2pStreamingEngine {
             checkStatus(nuvio_engine_add_torrent(activeEngine, request.ptr, output.ptr))
             output.value
         }
-        return awaitEvent(activeEngine, requestId, NUVIO_ENGINE_EVENT_TORRENT_METADATA_READY)
-            .torrentId
-            ?: throw P2pStreamingException("Torrent metadata event omitted its identifier")
+        return withTimeoutOrNull(MetadataReadyTimeoutMs) {
+            awaitEvent(activeEngine, requestId, NUVIO_ENGINE_EVENT_TORRENT_METADATA_READY)
+        }?.torrentId
+            ?: throw P2pStreamingException(
+                "Torrent metadata did not arrive in ${MetadataReadyTimeoutMs / 1_000}s: no reachable peer",
+            )
     }
 
     private suspend fun prepareStream(
@@ -426,7 +449,11 @@ actual object P2pStreamingEngine {
             checkStatus(nuvio_engine_prepare_stream(activeEngine, request.ptr, output.ptr))
             output.value
         }
-        val event = awaitEvent(activeEngine, requestId, NUVIO_ENGINE_EVENT_STREAM_PREPARED)
+        val event = withTimeoutOrNull(PrepareStreamTimeoutMs) {
+            awaitEvent(activeEngine, requestId, NUVIO_ENGINE_EVENT_STREAM_PREPARED)
+        } ?: throw P2pStreamingException(
+            "The torrent did not become readable in ${PrepareStreamTimeoutMs / 1_000}s: the swarm is too slow",
+        )
         return NativeStream(
             id = event.streamId
                 ?: throw P2pStreamingException("Stream event omitted its identifier"),

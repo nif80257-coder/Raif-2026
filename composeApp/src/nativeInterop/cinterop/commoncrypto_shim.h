@@ -6,6 +6,7 @@ typedef uint32_t CC_LONG;
 enum {
   CC_MD5_DIGEST_LENGTH = 16,
   CC_SHA1_DIGEST_LENGTH = 20,
+  CC_SHA224_DIGEST_LENGTH = 28,
   CC_SHA256_DIGEST_LENGTH = 32,
   CC_SHA384_DIGEST_LENGTH = 48,
   CC_SHA512_DIGEST_LENGTH = 64,
@@ -17,10 +18,12 @@ typedef enum {
   kCCHmacAlgSHA256 = 2,
   kCCHmacAlgSHA384 = 3,
   kCCHmacAlgSHA512 = 4,
+  kCCHmacAlgSHA224 = 5,
 } CCHmacAlgorithm;
 
 unsigned char *CC_MD5(const void *data, CC_LONG len, unsigned char *md);
 unsigned char *CC_SHA1(const void *data, CC_LONG len, unsigned char *md);
+unsigned char *CC_SHA224(const void *data, CC_LONG len, unsigned char *md);
 unsigned char *CC_SHA256(const void *data, CC_LONG len, unsigned char *md);
 unsigned char *CC_SHA384(const void *data, CC_LONG len, unsigned char *md);
 unsigned char *CC_SHA512(const void *data, CC_LONG len, unsigned char *md);

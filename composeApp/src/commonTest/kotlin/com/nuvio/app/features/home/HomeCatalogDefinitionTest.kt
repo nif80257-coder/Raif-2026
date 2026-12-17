@@ -33,6 +33,16 @@ class HomeCatalogDefinitionTest {
 
     @Test
     fun `addon refresh signature tracks unresolved terminal and loaded manifest states`() {
+        val manifest = AddonManifest(
+            id = "addon",
+            name = "Addon",
+            description = "",
+            version = "1.0.0",
+            resources = listOf(AddonResource(name = "meta", types = listOf("movie"))),
+            types = listOf("movie"),
+            catalogs = emptyList(),
+            transportUrl = "https://example.test/manifest.json",
+        )
         val pendingAddon = ManagedAddon(
             manifestUrl = "https://example.test/manifest.json",
             isRefreshing = true,
@@ -42,16 +52,7 @@ class HomeCatalogDefinitionTest {
             errorMessage = "Timed out",
         )
         val loadedAddon = pendingAddon.copy(
-            manifest = AddonManifest(
-                id = "addon",
-                name = "Addon",
-                description = "",
-                version = "1.0.0",
-                resources = listOf(AddonResource(name = "meta", types = listOf("movie"))),
-                types = listOf("movie"),
-                catalogs = emptyList(),
-                transportUrl = pendingAddon.manifestUrl,
-            ),
+            manifest = manifest,
             isRefreshing = false,
         )
 
@@ -60,8 +61,40 @@ class HomeCatalogDefinitionTest {
         val loadedSignature = buildAddonCatalogRefreshSignature(listOf(loadedAddon))
 
         assertTrue(pendingSignature.isNotEmpty())
-        assertNotEquals(pendingSignature, failedSignature)
+        // A silent live-sync flips isRefreshing and errorMessage without touching the manifest:
+        // both are kept out of the signature, so an unchanged manifest — loaded, failed, or
+        // being re-asked — still signs the same and the shelves are not re-fetched for nothing.
+        assertEquals(pendingSignature, failedSignature)
         assertNotEquals(pendingSignature, loadedSignature)
         assertNotEquals(failedSignature, loadedSignature)
+    }
+
+    @Test
+    fun `addon refresh signature is stable across a silent revalidation of a loaded manifest`() {
+        val manifest = AddonManifest(
+            id = "addon",
+            name = "Addon",
+            description = "",
+            version = "1.0.0",
+            resources = listOf(AddonResource(name = "catalog", types = listOf("movie"))),
+            types = listOf("movie"),
+            catalogs = emptyList(),
+            transportUrl = "https://example.test/manifest.json",
+        )
+        val loadedAddon = ManagedAddon(
+            manifestUrl = "https://example.test/manifest.json",
+            manifest = manifest,
+        )
+
+        val settled = buildAddonCatalogRefreshSignature(listOf(loadedAddon))
+        val revalidating = buildAddonCatalogRefreshSignature(
+            listOf(loadedAddon.copy(isRefreshing = true, errorMessage = null)),
+        )
+        val failed = buildAddonCatalogRefreshSignature(
+            listOf(loadedAddon.copy(isRefreshing = false, errorMessage = "Timed out")),
+        )
+
+        assertEquals(settled, revalidating)
+        assertEquals(settled, failed)
     }
 }

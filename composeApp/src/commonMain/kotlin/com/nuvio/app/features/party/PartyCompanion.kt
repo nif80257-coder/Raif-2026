@@ -116,7 +116,11 @@ object PartyCompanion {
                     onMessage = { event, payload -> sessionScope.launch { onMessage(event, payload) } },
                     onConnected = { connected -> sessionScope.launch { onConnection(connected) } },
                 )
-            }.onFailure { log.w(it) { "Companion channel failed" } }
+            }.onFailure {
+                // Ending the companion session cancels the channel: that is not a failure.
+                if (it is CancellationException) throw it
+                log.w(it) { "Companion channel failed" }
+            }
         }
     }
 

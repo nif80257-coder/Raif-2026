@@ -91,14 +91,14 @@ internal fun AppEnvironment(content: @Composable () -> Unit) {
                         ),
                     )
                 }
-                .configurePlatformImageLoader()
+                .configurePlatformImageLoader(context)
                 .build()
         }
     }
     val selectedTheme by remember {
         // A theme that cannot be read is the default theme, not a launch that ends: this runs while
         // the first frame is composed, so a throw here closes the app before anything is drawn.
-        runCatching { ThemeSettingsRepository.ensureLoaded() }
+        com.nuvio.app.core.concurrent.runCatchingCancellable { ThemeSettingsRepository.ensureLoaded() }
         ThemeSettingsRepository.selectedTheme
     }.collectAsStateWithLifecycle()
     val amoledEnabled by remember {
@@ -115,7 +115,7 @@ internal fun AppEnvironment(content: @Composable () -> Unit) {
         // A background housekeeping pass must never be able to take the app down with it: a host
         // that answers nothing, a manifest that cannot be read or a failed write is that check's
         // problem, not the launch's.
-        runCatching { RaifUpdatesRepository.runAutomaticDailyCheck() }
+        com.nuvio.app.core.concurrent.runCatchingCancellable { RaifUpdatesRepository.runAutomaticDailyCheck() }
         com.nuvio.app.core.diagnostics.LaunchDiagnostics.recordStage("app-ready")
     }
 

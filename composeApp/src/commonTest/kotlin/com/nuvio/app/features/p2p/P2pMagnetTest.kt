@@ -3,6 +3,7 @@ package com.nuvio.app.features.p2p
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class P2pMagnetTest {
@@ -24,9 +25,34 @@ class P2pMagnetTest {
     }
 
     @Test
+    fun base32V1HashIsConvertedToCanonicalHex() {
+        val base32 = "b" + "a".repeat(31)
+        val expectedHex = "08" + "00".repeat(19)
+
+        assertTrue(buildP2pMagnetUri(base32, emptyList()).contains("xt=urn:btih:$expectedHex"))
+    }
+
+    @Test
     fun invalidHashIsRejectedBeforeNativeWork() {
         assertFailsWith<IllegalArgumentException> {
             buildP2pMagnetUri("not-a-hash", emptyList())
         }
+    }
+
+    @Test
+    fun unsafeTrackersAreNotWrittenIntoTheMagnet() {
+        val hash = "a".repeat(40)
+        val magnet = buildP2pMagnetUri(
+            hash,
+            listOf(
+                "udp://127.0.0.1:6969/announce",
+                "udp://tracker.example.org:6969/announce",
+                "ftp://tracker.example.org/announce",
+            ),
+        )
+
+        assertFalse("127.0.0.1" in magnet)
+        assertFalse("ftp%3A" in magnet)
+        assertEquals(1, magnet.windowed("&tr=".length).count { it == "&tr=" })
     }
 }

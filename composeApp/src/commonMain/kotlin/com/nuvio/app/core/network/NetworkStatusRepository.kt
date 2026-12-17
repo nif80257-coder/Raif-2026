@@ -1,6 +1,7 @@
 package com.nuvio.app.core.network
 
 import androidx.compose.runtime.Composable
+import com.nuvio.app.core.concurrent.runCatchingCancellable
 import com.nuvio.app.features.addons.httpRequestRaw
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -64,7 +65,7 @@ object NetworkStatusRepository {
     private const val PUBLIC_PROBE_PRIMARY = "https://www.gstatic.com/generate_204"
     private const val PUBLIC_PROBE_FALLBACK = "https://cloudflare.com/cdn-cgi/trace"
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = com.nuvio.app.core.concurrent.appScope(Dispatchers.Default)
     private val _uiState = MutableStateFlow(NetworkStatusUiState())
     val uiState: StateFlow<NetworkStatusUiState> = _uiState.asStateFlow()
 
@@ -167,7 +168,10 @@ object NetworkStatusRepository {
         headers: Map<String, String> = emptyMap(),
     ): Boolean {
         val response = withTimeoutOrNull(REQUEST_TIMEOUT_MS) {
-            runCatching {
+            // A cancelled probe (the screen that asked is gone, a profile switch) is not a server
+            // that stopped answering: runCatching caught the cancellation and reported the app as
+            // offline, and swallowed the cancellation of the work around it.
+            runCatchingCancellable {
                 httpRequestRaw(
                     method = "GET",
                     url = url,

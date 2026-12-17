@@ -1,6 +1,7 @@
 package com.nuvio.app.features.tmdb
 
 import com.nuvio.app.features.addons.httpGetText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
@@ -72,6 +73,10 @@ object WhereToWatchRepository {
         val result = runCatching {
             val body = json.decodeFromString<WatchProvidersResponse>(httpGetText(url))
             (body.results[region] ?: body.results.values.firstOrNull())?.toWhereToWatch()
+        }.onFailure { error ->
+            // The details screen closing cancels this lookup: that is not "no providers",
+            // so it is passed on instead of being cached as an empty answer.
+            if (error is CancellationException) throw error
         }.getOrNull()
 
         mutex.withLock { cache[cacheKey] = result }

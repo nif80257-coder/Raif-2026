@@ -5,8 +5,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -86,7 +86,7 @@ internal fun LazyListScope.aboutSettingsContent(
                 SettingsNavigationRow(
                     title = stringResource(Res.string.engineering_references_title),
                     description = stringResource(Res.string.engineering_references_intro),
-                    icon = Icons.Rounded.MenuBook,
+                    icon = Icons.AutoMirrored.Rounded.MenuBook,
                     isTablet = isTablet,
                     onClick = { showEngineeringReferences = true },
                 )

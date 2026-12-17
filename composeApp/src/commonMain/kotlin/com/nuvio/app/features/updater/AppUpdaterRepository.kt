@@ -1,6 +1,7 @@
 package com.nuvio.app.features.updater
 
 import com.nuvio.app.features.addons.httpRequestRaw
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.SerialName
@@ -54,6 +55,10 @@ internal object AppUpdaterRepository {
         }
         selectUpdate(response.body, channel, AppUpdaterPlatform.getSupportedAbis())
             ?: throw NoChannelReleaseException()
+    }.onFailure { error ->
+        // A cancelled check is the screen closing, not a release that could not be read:
+        // the caller must not be handed it as a Result it can show.
+        if (error is CancellationException) throw error
     }
 
     internal fun releasePath(channel: UpdateChannel): String = when (channel) {

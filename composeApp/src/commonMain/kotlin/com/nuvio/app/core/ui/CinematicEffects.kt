@@ -41,7 +41,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * The four surface effects the interface borrows from the CINEMAX app, written for Compose.
+ * The four surface effects this interface carries, written for Compose.
  *
  * They are decoration only: each one draws on top of a layout that is already complete, so a card
  * that uses one sits in exactly the same place and reads exactly the same without it. Every one of

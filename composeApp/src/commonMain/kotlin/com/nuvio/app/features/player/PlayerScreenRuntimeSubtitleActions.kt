@@ -4,6 +4,7 @@ import com.nuvio.app.core.i18n.localizedNoSubtitleLinesFound
 import com.nuvio.app.core.i18n.localizedSubtitleLinesLoadError
 import com.nuvio.app.features.autosync.AutoSyncPlayerController
 import com.nuvio.app.features.streams.StreamLinkCacheRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 internal fun PlayerScreenRuntime.applyAddonSubtitleSelection(addon: AddonSubtitle) {
@@ -102,6 +103,10 @@ internal fun PlayerScreenRuntime.loadSubtitleAutoSyncCues(force: Boolean = false
                 headers = sanitizePlaybackHeaders(activeSourceHeaders),
             )
             PlayerSubtitleCueParser.parse(body, subtitle.url)
+        }.onFailure { error ->
+            // Leaving the player cancels this fetch: a cancellation is not a subtitle that
+            // failed to load, so it is passed on instead of becoming the error line.
+            if (error is CancellationException) throw error
         }
         result.fold(
             onSuccess = { cues ->

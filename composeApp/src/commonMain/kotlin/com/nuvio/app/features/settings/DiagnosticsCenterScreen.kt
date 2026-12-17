@@ -127,6 +127,24 @@ internal fun DiagnosticsCenterContent(onBack: () -> Unit) {
         }
 
         item {
+            DiagnosticsCard(title = "تدقيق التطبيق") {
+                Text(
+                    text = "فحص المشروع كاملًا: نوعان من `Motion` أُعلنا في `Tokens.kt` فمنعا البناء، وقد جُمعا في " +
+                        "إعلان واحد؛ وكل كود Kotlin وكل مصدر اختبار يُترجم ويُربط. ما لم يُشغَّل على جهاز " +
+                        "مذكور في التدقيق بأنه لم يُشغَّل.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "docs/Raif-Full-Audit.md",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+
+        item {
             DiagnosticsCard(title = "تصميم المشغّل") {
                 Text(
                     text = "سطح مشغّل جديد: فيلم ظاهر تحت حجاب واحد، شريط نقل واحد، خط زمني بعلامات الفصول، " +

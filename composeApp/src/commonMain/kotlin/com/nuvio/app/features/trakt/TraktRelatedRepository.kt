@@ -1,5 +1,7 @@
 package com.nuvio.app.features.trakt
 
+import com.nuvio.app.core.concurrent.runCatchingCancellable
+
 import co.touchlab.kermit.Logger
 import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.features.details.MetaDetails
@@ -150,7 +152,7 @@ object TraktRelatedRepository {
         tmdbId: Int,
         headers: Map<String, String>,
     ): ResolvedRelatedTarget? {
-        val response = runCatching {
+        val response = runCatchingCancellable {
             httpRequestRaw(
                 method = "GET",
                 url = buildTraktUrl(
@@ -161,6 +163,7 @@ object TraktRelatedRepository {
                 body = "",
             )
         }.onFailure { error ->
+            if (error is kotlinx.coroutines.CancellationException) throw error
             log.w(error) { "TMDB to Trakt lookup failed for tmdbId=$tmdbId" }
         }.getOrNull() ?: return null
 

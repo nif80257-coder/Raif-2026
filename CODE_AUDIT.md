@@ -286,7 +286,7 @@ Findings cite `path:LINE` so they can be opened straight from Xcode or the Files
 - **Algorithmic correctness** of `AutoSyncTimelineRetime.kt` (2,373), `WatchProgressRules.kt` (621), the subtitle retiming and the Simkl/Trakt reconciliation logic.
 - **`MPVKit/`** — third-party submodule, treated as a black box (its Swift bridge in `iosApp` was reviewed, its C libraries were not).
 - **Third-party dependency internals** — Ktor, Compose Multiplatform, Supabase JS, MPVKit binaries.
-- **`../CINEMAX`** — another project's folder, out of scope.
+- **Other projects' folders** reached through `../` — outside this app, out of scope.
 - **Test quality and coverage** — 271 test files were counted and sampled, not judged for whether they would catch these bugs; no coverage run was made.
 - **CI reliability** — GitHub Actions workflow definitions were not reviewed; earlier runs on this project were cancelled for capacity, which is recorded here as context, not as a finding.
 - **Localization wording** — Arabic and English are key-complete (2,877 each), but no native-speaker review was done; the other 22 locales were measured, not read.
@@ -316,7 +316,7 @@ If any item does not reproduce when opened at the cited lines, it should be demo
 
 ---
 
-<!-- status: P0+P1 in d245c23; P2 partly in a7f1a48, d85f115, the add-ons screen batch, the sources+mpv batch, the sheets+tests batch, and the collection import async-validation fix (all 19 bottom sheets migrated, the kotlinx.io.IOException imports in tests, iOS bridging casts and skiaCanvas and kotlin.time.Instant). Remaining from this tracked batch: 2 helper runBlocking, BasicTextField, clipboard API migration, Slider, engine, settings model, SQL, locales. -->
+<!-- status: P0+P1 in d245c23; P2 partly in a7f1a48, d85f115, the add-ons screen batch, the sources+mpv batch, the sheets+tests batch, the collection import async-validation fix, and the clipboard batch (all 19 bottom sheets migrated, the kotlinx.io.IOException imports in tests, iOS bridging casts and skiaCanvas and kotlin.time.Instant, all six LocalClipboardManager sites on LocalClipboard). The clipboard batch has not been compiled yet. Remaining from this tracked batch: 2 helper runBlocking, BasicTextField, Slider, UIKitView, engine, settings model, SQL, locales. -->
 
 ## 13. خطة الإصلاح (مرتبة، بأربع دفعات)
 
@@ -324,7 +324,7 @@ If any item does not reproduce when opened at the cited lines, it should be demo
 >
 > **شاشة الإضافات (هذه الدفعة)**: لم تعد رسالة استثناء تُعرض كنص — كان `NSError` كاملًا بعنوان `http://127.0.0.1:11470/local-addon/manifest.json` يُرسم كإجابة، والآن يذهب إلى السجل ويظهر سطر مترجم (`addon_source_unreachable`)؛ الدليل لا يعرض مصدرًا يعمل على هذا الجهاز ولا مصدرًا لا يعلن `stream`؛ و«ما يقدّمه المصدر» (كل `resource` و`catalog` و`skip`/`year: 2026`) مطويّ خلف زر بدل أن يُقرأ في كل بطاقة؛ وmpv يرسل `User-Agent` لمتصفح حين لا يرسل المصدر واحدًا، وهو أول ما يُسأل عنه رابط `.mkv` مباشر يفشل بـ`Failed to open`.
 >
-> **قرار مؤجّل**: `LocalClipboardManager` (5 مواضع في `DebridSettingsPage`, `CollectionManagementScreen`, `PartyDetails`, `PartyHistoryScreen`, `StreamsScreen`) لم يُحوَّل. البديل `LocalClipboard.setClipEntry` موجود فعلًا (تأكّد بالكومبايلر: `suspend fun setClipEntry(clipEntry: ClipEntry?)`)، لكن إنشاء `ClipEntry` من `AnnotatedString` غير موجود في مكتبة Compose المستخدمة — `toClipEntry` غير محلول — فيحتاج `expect/actual` لكل منصّة (`ClipData` على أندرويد، `NSItemProvider` على iOS). التحويل الأعمى كان سيكسر البناء، فتُرك مع تسجيل السبب. أظهر آخر compile سبعة استعمالات لـ`BasicTextField` القديمة وتحذيرًا واحدًا لـ`Slider` في `PlayerControls:951`؛ الانتقال إلى واجهات الحالة يحتاج معالجة كل حقل مع الحفاظ على سلوكه.
+> **تم بعد ذلك (دفعة الحافظة)**: `LocalClipboardManager` في ستة مواضع (`DebridSettingsPage`, `CollectionManagementScreen`, `PartyDetails`, `PartyHistoryScreen`, `StreamsScreen`, `LaunchDiagnosticsBanner`) صار `rememberClipboardCopier()` في `core/ui/ClipboardText.kt` على `LocalClipboard` و`Clipboard.setClipEntry`، مع `internal expect fun plainTextClipEntry` و`actual` في `iosMain` على `ClipEntry.withPlainText` — وهي الطريقة الوحيدة التي تُنشئ `ClipEntry` من نص (`toClipEntry` غير موجود في المكتبة، وهذا سبب تأجيل التحويل سابقًا). الكتابة صارت تُعيد النتيجة: الشاشة التي تقول «تم النسخ» تُبلَّغ بعد أن تأخذ الحافظة النص فعلًا (`copy(text) { written -> … }`)، لا قبله. **لم يُترجَم في هذه الجولة** (آلة البناء لم تُجب)، فلا دليل كومبايل على هذا التحويل بعد؛ يُعدّ منتهيًا حين يمرّ `compileKotlinIosSimulatorArm64` بلا تحذير من هذه العائلة.
 >
 > **ثم (دفعة الشرائح والاختبارات)**: كل `rememberModalBottomSheetState` الـ19 في 18 ملفًا صارت `rememberBottomSheetState(initialValue = SheetValue.Hidden)`، و`io.ktor.utils.io.errors.IOException` في تسعة ملفات اختبار صارت `kotlinx.io.IOException`. لا توجد استدعاءات `rememberModalBottomSheetState` متبقية. أظهر آخر compile سبعة تحذيرات API لـ`BasicTextField` وخمسة مواضع `LocalClipboardManager` و`Slider` واحد و`UIKitView`/`UIKitViewController`.
 >
@@ -332,7 +332,7 @@ If any item does not reproduce when opened at the cited lines, it should be demo
 >
 > **تم**: الكلاس الميت، `-Xexpect-actual-classes` (كشف ~30 تحذيرًا حقيقيًا)، تسجيل المضيف بدل الرابط، `UIScreen`/`UIDevice`، جملة README، ورقة تأكيد تثبيت المصدر من رابط، Keychain لمفاتيح TMDB/MDBList/IntroDB، حصر التجهيز في خيط واحد، مفاتيح العرض تُقرأ قبل الـ coroutine، البحث فوق كل الروابط، الرابط الوصفي لا ينتظر الشبكة، **17 من 20** موضعًا انتقلت إلى `LocalizedUiText` وموضع التحقق من استيراد المجموعات صار suspend بدل `runBlocking`، والأيقونات المرآتية، `quadraticTo`، `PrimaryScrollableTabRow`، مؤشر التقدم بصيغة lambda، `kotlinx.io.IOException`، `kotlin.time.Instant`، ومسار Infuse عبر `encodedPath`.
 >
-> **تبقّى من هذه الدفعة**: دالتا `localizedString` ما زالتا `runBlocking` في `TraktLibraryRepository` و`TraktAuthRepository`؛ لا توجد استدعاءات `rememberModalBottomSheetState`؛ آخر compile أظهر 7 تحذيرات `BasicTextField` و5 مواضع `LocalClipboardManager` و`Slider` واحد وواجهتي `UIKitView`/`UIKitViewController`. ثم الثلاثة الكبرى: محرّك قائمة واحد، نموذج الإعدادات كبيانات، وسياسات Realtime.
+> **تبقّى من هذه الدفعة**: دالتا `localizedString` ما زالتا `runBlocking` في `TraktLibraryRepository` و`TraktAuthRepository`؛ لا توجد استدعاءات `rememberModalBottomSheetState` ولا `LocalClipboardManager`؛ آخر compile أظهر 7 تحذيرات `BasicTextField` و`Slider` واحد وواجهتي `UIKitView`/`UIKitViewController`. ثم الثلاثة الكبرى: محرّك قائمة واحد، نموذج الإعدادات كبيانات، وسياسات Realtime.
 
 ### دفعة P0 — اليوم (لا تغيير في السلوك، مخاطر منخفضة)
 1. حذف `PlayerInstalledStreamAddonTarget` من `PlayerStreamsRepository.kt:718-728` — §9.2.
@@ -509,3 +509,18 @@ If any item does not reproduce when opened at the cited lines, it should be demo
 **ما أُصلح:** امتداد Live Activity (`DownloadsWidgetExtension`) كان يربط `MPVKit` مع أن ملفَّيه لا يستوردان منه شيئًا (`WidgetKit`/`SwiftUI`/`ActivityKit` فقط). أُزيل الربط من ذلك الهدف وحده (3 أسطر في `project.pbxproj`: مرجع البناء، وسطر في طور `Frameworks`، و`packageProductDependencies`)، والهدف نفسه باقٍ و`MPVKit` باقٍ في هدف التطبيق وفي المشروع. الفائدة المؤكَّدة: لم يبقَ على الامتداد أن يحمل/يربط `libmpv` و`FFmpeg`، وهذا يهمّ حدّ ذاكرة الامتداد وزمن الربط. أما مقدار ما يوفّره في الحجم فلم يُقس.
 
 **ما لم يُثبت:** لا دليل على أن أي تغيير في هذه الجولة ضاعف الحجم — تغييرات الجولة مصدر Kotlin فقط، ولم تتغيّر `composeApp/build.gradle.kts` ولا إعدادات بناء التطبيق. الأسباب المرشّحة التي تحتاج قياسًا: (1) بناء بمدخل `Debug` بدل `Release`، (2) نسخة `full` مقابل `appstore` (الأولى تربط محرّك الإضافات و`quickjs`)، (3) أن الرقم الذي قيس على الجهاز هو «حجم التطبيق + المستندات والبيانات» (كاش الملصقات والتنزيلات) لا حجم الحزمة. القياس الفاصل: فكّ `.ipa` وقائمة أكبر عناصره (`unzip -l`)، ومقارنة `.appex` بملف التطبيق، وبناء `NUVIO_IOS_DISTRIBUTION=appstore` للمقارنة.
+
+
+
+### 22. استكمال تدقيق المصادر ودليل الإضافات — تغييرات غير مبنية
+
+| الرقم | الموقع | النتيجة | التغيير | الدليل والحالة |
+|---|---|---|---|---|
+| 26 | `features/plugins/PluginModels.kt:39`، `fullCommonMain/.../PluginRepository.kt:520` | تعذّر جلب كود مزوّد واحد قد يمحو النسخة الصالحة السابقة رغم بقائه في المستودع | الدمج يحتفظ بالكود السابق للمزوّد المعلن، ويحذف المزوّد الذي أزيل من الـmanifest | `PluginRepositoryMergeTest.kt` موجود؛ لم يُشغّل |
+| 27 | `features/streams/StreamParser.kt:31,51`، `StreamModels.kt:250` | hash غير صالح أو قيمة `fileIdx` سالبة قد ينتج عنها مصدر غير قابل للتشغيل | تحقّق hash v1/v2 وقبول base32 الصحيح، وإسقاط الفهرس السالب وقراءة الحقول الاختيارية بتحمّل | `StreamParserTest.kt` موجود؛ لم يُشغّل |
+| 28 | `features/p2p/PublicTrackers.kt:75,81`، `P2pStreaming.kt:206` | tracker محلي أو scheme غير مدعوم قد يصل إلى magnet | فلترة trackers بحسب البروتوكول والعنوان الآمن عند القراءة وعند تركيب magnet | `PublicTrackersTest.kt` و`P2pMagnetTest.kt` موجودان؛ لم يُشغّلا |
+| 29 | `features/streams/StreamFetchSupport.kt:36,44,54,295-302,564` | حدّ زمني ثابت وترتيب التورنت لا يعكسان سرعة المصدر وصلاحية swarm | مهلة تكيفية 6–15 ثانية وترتيب قائم على tracker/file index/seeders مع إسقاط swarm ذي صفر seeders عند وجود بدائل | `StreamSourceTimeoutTest.kt` و`StreamSwarmSeedersTest.kt` موجودان؛ لم يُشغّلا |
+| 30 | `features/addons/AddonDirectoryRepository.kt:33-42,49,71,85-126,261`، `AddonLiveSync.kt:63-96` | تداخل تحديث foreground والدورية، أو استجابة متأخرة من كتالوج آخر على manifest نفسه، قد يعرض بيانات غير مطابقة | بوابة واحدة للتحديثات، انتظار الفتح الجديد، اختيار نشط محفوظ في `StateFlow`، والتحقق من هوية الكتالوج قبل نشر النتيجة | `AddonLiveSyncTest.kt` يغطي التداخل والانتظار وتبديل الكتالوج؛ لم يُشغّل |
+
+تُفصّل الأدلة والتغييرات السابقة في [`docs/Raif-Sources-Addons-Audit.md`](docs/Raif-Sources-Addons-Audit.md). آخر محاولة ترجمة فشلت قبل تشغيل Gradle لأن أداة البناء لم تستطع الاتصال بجهاز البناء؛ لذلك لا يُدّعى أن تغييرات هذا القسم تُترجم أو أن اختباراته ناجحة. لم يُنشأ IPA جديد، ولا يُعتمد أي رابط تثبيت قديم بلا تحقق حديث.
+

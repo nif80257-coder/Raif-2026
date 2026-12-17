@@ -527,3 +527,14 @@ tasks.withType<KotlinNativeSimulatorTest>().configureEach {
 configurations.matching { it.name == "iosMainImplementation" }.configureEach {
     project.dependencies.add(name, libs.ktor.client.darwin)
 }
+
+
+// An Objective-C exception raised by an Apple API inside Kotlin code bypasses Kotlin's `try/catch`
+// and ends the process with SIGABRT (KTOR-9497), which is why the launch path has a recorder for it
+// on the Swift side: `LaunchTrail.installExceptionHandler` writes its name, reason and backtrace to
+// the trail before the process ends. The compiler flag that would wrap the same exception as a Kotlin
+// `ForeignException` (`-Xforeign-exception-mode=objc-wrap`) is not supported by this compiler — the
+// build reports "Flag is not supported by this version of the compiler" and ignores it — so it is not
+// set here rather than left in as a line that does nothing. One that ends the launch is read from the
+// launch trail, not from a Kotlin catch.
+

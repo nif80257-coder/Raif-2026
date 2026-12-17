@@ -97,6 +97,11 @@ fun AppGateViewController(
         configure = {
             onFocusBehavior = OnFocusBehavior.DoNothing
             opaque = false
+            // iOS 26 draws two Compose surfaces at once while a transition is on screen, and the
+            // parallel path parks the main thread inside nextDrawable for up to a second per push
+            // (CMP-11097). The gate is one long sequence of pushes — the access code, the profile, the
+            // home screen — so this is the surface that must never wait on the layer.
+            parallelRendering = false
         },
         content = {
             CompositionLocalProvider(LocalVerticalBarPadding provides verticalBar.padding) {
@@ -115,6 +120,7 @@ fun AppGateViewController(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 private fun nuvioComposeViewController(
     verticalBar: VerticalBar = VerticalBar(),
     hinge: Hinge = Hinge(),
@@ -123,7 +129,12 @@ private fun nuvioComposeViewController(
     installCrashHandler()
     recordLaunchStage("compose-start")
     return ComposeUIViewController(
-        configure = { onFocusBehavior = OnFocusBehavior.DoNothing },
+        configure = {
+            onFocusBehavior = OnFocusBehavior.DoNothing
+            // See AppGateViewController: one surface at a time, so a push cannot park the main thread
+            // on the layer the previous screen still owns.
+            parallelRendering = false
+        },
         content = {
             CompositionLocalProvider(
                 LocalVerticalBarPadding provides verticalBar.padding,

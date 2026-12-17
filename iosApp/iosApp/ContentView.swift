@@ -37,6 +37,24 @@ private enum NuvioComposeHost {
     }
 }
 
+/// How many Compose surfaces the app keeps alive at once.
+enum NuvioComposeSurfaces {
+    /// Whether the tabs run inside the gate's own Compose tree rather than one surface each.
+    ///
+    /// The app was drawing the gate in a Compose surface of its own and then, in the same SwiftUI
+    /// update that reported the main screen mounted, four more — one per tab — while the gate's was
+    /// still drawing. Five surfaces were alive at once, and the first of the four ended every
+    /// launch: the trail stopped at `compose-start`, written by the tab's surface before it was
+    /// created, with neither a Kotlin nor an Objective-C exception recorded. A stop with no exception
+    /// is a fault below the runtime — the surface itself — and the count is what made it sure.
+    ///
+    /// One surface is what the app was built on before the native tab bar, and it is what holds: the
+    /// gate, the profile selection and the tabs are one Compose tree, and the tab bar with them is
+    /// Compose's own. Turning this off again is only right once the gate's surface is taken down
+    /// before the first tab's is created, so no two of them ever exist together.
+    static let hostsTabsInsideCompose = true
+}
+
 /// A navigation-neutral container for Compose. The MPV player is nested below the
 /// Compose controller, so UIKit's immersive-system-UI queries need to be forwarded
 /// to the deepest child that requests them.
@@ -1454,26 +1472,36 @@ struct NativeNavContentView: View {
 
     @ViewBuilder
     var body: some View {
-        ZStack {
-            Group {
-                if appCoordinator.isMainContentMounted {
-                    if #available(iOS 26.0, *), usesNativeTabBar {
-                        nativeTabs
-                    } else {
-                        legacyTabs
-                    }
-                } else {
-                    Color(uiColor: nuvioBackgroundColor)
-                        .ignoresSafeArea(.all)
-                }
-            }
-            .zIndex(0)
-
-            AppGateComposeView(appCoordinator: appCoordinator)
+        if NuvioComposeSurfaces.hostsTabsInsideCompose {
+            // One surface for the whole app, as it was before the native tab bar: the gate draws
+            // here, the profile selection follows in the same tree, and the tabs are Compose's own.
+            ComposeView()
                 .ignoresSafeArea(.all)
-                .allowsHitTesting(!appCoordinator.isAppReady)
-                .accessibilityHidden(appCoordinator.isAppReady)
-                .zIndex(1)
+        } else {
+            // The native tab bar, which needs one surface per tab: this path is kept for it, and it
+            // must stop the gate's surface before the first tab's is created (see
+            // NuvioComposeSurfaces).
+            ZStack {
+                Group {
+                    if appCoordinator.isMainContentMounted {
+                        if #available(iOS 26.0, *), usesNativeTabBar {
+                            nativeTabs
+                        } else {
+                            legacyTabs
+                        }
+                    } else {
+                        Color(uiColor: nuvioBackgroundColor)
+                            .ignoresSafeArea(.all)
+                    }
+                }
+                .zIndex(0)
+
+                AppGateComposeView(appCoordinator: appCoordinator)
+                    .ignoresSafeArea(.all)
+                    .allowsHitTesting(!appCoordinator.isAppReady)
+                    .accessibilityHidden(appCoordinator.isAppReady)
+                    .zIndex(1)
+            }
         }
     }
 }

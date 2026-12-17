@@ -111,7 +111,9 @@ object StreamBadgeSettingsRepository {
             if (!isExistingImport && currentRules.imports.size >= STREAM_BADGE_IMPORT_LIMIT) {
                 return StreamBadgeImportResult.Error(localizedBadgeImportLimit(STREAM_BADGE_IMPORT_LIMIT))
             }
-            val payload = httpGetText(normalizedUrl)
+            // The address is the user's, not this app's, so it is read through the tunnel that
+            // verifies where it opens a socket — the same check an add-on URL gets.
+            val payload = httpGetText(normalizedUrl, proxied = true)
             val parsedImport = StreamBadgeRulesParser.parse(
                 sourceUrl = normalizedUrl,
                 payload = payload,

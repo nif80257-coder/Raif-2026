@@ -1,6 +1,7 @@
 package com.nuvio.app.features.addons
 
 import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
+import kotlinx.coroutines.CancellationException
 
 /**
  * How long a paused source waits before the app checks it again on its own.
@@ -49,9 +50,11 @@ internal suspend fun recheckPausedSources(profileId: Int) {
     if (!shouldRecheckPausedSources(nowMs, lastRecheckAtMs, paused.size)) return
     AddonStorage.saveStartupCache(profileId, PAUSED_RECHECK_CACHE, nowMs.toString())
     paused.forEach { manifestUrl ->
+        // The app closing cancels this check: a cancellation is not a host that answered,
+        // and it must not be read as one and recorded as a recovery.
         val answered = runCatching {
             fetchAddonResponseText(url = manifestUrl, forceRefresh = true)
-        }.isSuccess
+        }.onFailure { if (it is CancellationException) throw it }.isSuccess
         if (answered) AddonFailureMemory.recordSuccess(manifestUrl)
     }
 }

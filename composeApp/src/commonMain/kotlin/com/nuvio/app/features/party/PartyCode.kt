@@ -1,5 +1,8 @@
 package com.nuvio.app.features.party
 
+import com.nuvio.app.core.ui.LocalReduceMotion
+import com.nuvio.app.core.ui.LocalScreenActive
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
@@ -179,12 +182,21 @@ private fun CodeSlot(
 @Composable
 private fun Caret() {
     val tokens = MaterialTheme.nuvio
-    val transition = rememberInfiniteTransition()
-    val alpha by transition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(tween(520), RepeatMode.Reverse),
-    )
+    // A blinking caret is texture; Reduce Motion keeps it drawn and steady.
+    val alpha = if (LocalScreenActive.current && !LocalReduceMotion.current) {
+        val transition = rememberInfiniteTransition(label = "partyCodeCaret")
+        val blinking by transition.animateFloat(
+            initialValue = 1f,
+            targetValue = 0f,
+            animationSpec = infiniteRepeatable(
+                tween(com.nuvio.app.core.ui.NuvioTokens.Motion.caret),
+                RepeatMode.Reverse,
+            ),
+        )
+        blinking
+    } else {
+        1f
+    }
     Box(
         modifier = Modifier
             .width(2.dp)

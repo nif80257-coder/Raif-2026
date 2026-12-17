@@ -223,13 +223,27 @@ private suspend fun HttpResponse.boundedAddonBodyText(): String {
     return limited.bytes.decodeToString()
 }
 
-actual suspend fun httpGetText(url: String): String =
-    addonHttpClient
+/**
+ * One GET, read with the shared size limit and status rule.
+ *
+ * [tunnelProxied] adds the tunnel's own word: a `403` it put on a plain `http` request carries the
+ * refusal header, and that is a destination this app refuses rather than a server that answered.
+ */
+private suspend fun readHttpText(
+    client: HttpClient,
+    url: String,
+    tunnelProxied: Boolean,
+): String =
+    client
         .get(url) {
             accept(ContentType.Application.Json)
         }
         .let { response ->
             val payload = response.boundedAddonBodyText()
+            if (tunnelProxied && response.headers[AddonTunnelRefusalHeaderLower] != null) {
+                addonTunnelRefused(url)
+                throw AddonUnsafeDestinationException()
+            }
             if (!response.status.isSuccess()) {
                 throw AddonHttpStatusException(
                     statusCode = response.status.value,
@@ -242,6 +256,25 @@ actual suspend fun httpGetText(url: String): String =
             }
             payload
         }
+
+actual suspend fun httpGetText(url: String, proxied: Boolean): String {
+    if (!proxied) return readHttpText(addonHttpClient, url, tunnelProxied = false)
+    val pinned = if (PinnedTunnelEnabled) pinnedClients() else null
+    if (pinned == null) {
+        // The tunnel could not take this request after all, so the check it would have made is made
+        // here instead of being skipped. Only the degraded path pays for it twice.
+        verifyAddonDestinationIsPublic(url, lookups = AddonAddressLookupsPerRequest)
+    }
+    return try {
+        readHttpText(pinned?.following ?: addonHttpClient, url, tunnelProxied = pinned != null)
+    } catch (failure: Throwable) {
+        if (failure is CancellationException) throw failure
+        // A refused destination arrives as a proxy error, which would otherwise be retried on a host
+        // that will never be accepted; it is reported as what it is instead.
+        if (pinned != null && addonTunnelRefused(url)) throw AddonUnsafeDestinationException()
+        throw failure
+    }
+}
 
 actual suspend fun httpPostJson(url: String, body: String): String =
     addonHttpClient

@@ -262,6 +262,7 @@ object SearchRepository {
         lastRequestKey = null
         discoverSources = emptyList()
         lastDiscoverRequestKey = null
+        SearchArabicResolver.clear()
         _uiState.value = SearchUiState()
         _discoverUiState.value = DiscoverUiState()
     }
@@ -513,11 +514,30 @@ object SearchRepository {
             search = query,
             forceRefresh = forceRefresh,
         ).withUnreleasedFilter()
+        // A catalogue built around English names answers nothing to a title typed in Arabic. The English
+        // title the query resolves to is asked once more, so a source that knows the film but not its
+        // Arabic name still contributes it, instead of the sheet staying empty with no explanation.
+        val fallbackQuery = if (page.items.isEmpty() && containsArabicScript(query)) {
+            SearchArabicResolver.englishQueryFor(query, mediaType = type)
+        } else {
+            null
+        }
+        val effectivePage = if (fallbackQuery != null) {
+            fetchCatalogPage(
+                manifestUrl = manifest.transportUrl,
+                type = type,
+                catalogId = catalogId,
+                search = fallbackQuery,
+                forceRefresh = forceRefresh,
+            ).withUnreleasedFilter()
+        } else {
+            page
+        }
         val posterPattern = com.nuvio.app.core.poster.CustomPosterUrlRepository.let {
             it.ensureLoaded()
             it.patternForScreen(com.nuvio.app.core.poster.CustomPosterScreen.SEARCH)
         }
-        val items = page.items.withCustomPosterUrls(posterPattern)
+        val items = effectivePage.items.withCustomPosterUrls(posterPattern)
         require(items.isNotEmpty()) {
             getString(Res.string.search_error_no_results_for_catalog, catalogName)
         }
@@ -533,9 +553,9 @@ object SearchRepository {
                 catalogId = catalogId,
                 supportsPagination = supportsPagination,
             ),
-            items = rankByWordMatch(items, query) { item -> item.name },
-            availableItemCount = page.rawItemCount,
-            hasMore = supportsPagination && page.nextSkip != null,
+            items = rankByWordMatch(items, listOfNotNull(query, fallbackQuery)) { item -> item.name },
+            availableItemCount = effectivePage.rawItemCount,
+            hasMore = supportsPagination && effectivePage.nextSkip != null,
         )
     }
 

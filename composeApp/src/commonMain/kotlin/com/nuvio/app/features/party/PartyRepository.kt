@@ -303,7 +303,11 @@ object PartyRepository {
                     onPresence = { joins, leaves -> session.launch { onPresence(joins, leaves) } },
                     onConnected = { connected -> session.launch { onConnection(connected) } },
                 )
-            }.onFailure { log.w(it) { "Watch party channel failed" } }
+            }.onFailure {
+                // Leaving the party cancels the channel: that is not a channel that failed.
+                if (it is CancellationException) throw it
+                log.w(it) { "Watch party channel failed" }
+            }
         }
         session.launch { heartbeatLoop() }
         session.launch { refineClock() }

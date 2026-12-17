@@ -893,6 +893,10 @@ internal fun LockedPlayerOverlay(
         disabledActiveTrackColor = Color.White,
         disabledInactiveTrackColor = Color.White.copy(alpha = 0.28f),
     )
+    // The legacy layout's bar is not a control: it shows where playback is and takes no input, so it
+    // is a state with an empty callback and the position written into it on every frame.
+    val legacySliderState = remember(durationMs) { SliderState(trackRange = 0f..durationMs.toFloat()) }
+    legacySliderState.value = displayedPositionMs.coerceIn(0L, durationMs).toFloat()
 
     Box(modifier = modifier.fillMaxSize()) {
         Box(
@@ -953,10 +957,9 @@ internal fun LockedPlayerOverlay(
                         .fillMaxWidth()
                         .height(metrics.sliderTouchHeight)
                         .graphicsLayer(scaleY = metrics.sliderScaleY),
-                    value = displayedPositionMs.coerceIn(0L, durationMs).toFloat(),
+                    state = legacySliderState,
                     onValueChange = {},
                     onValueChangeFinished = {},
-                    valueRange = 0f..durationMs.toFloat(),
                     enabled = false,
                     colors = sliderColors,
                 )

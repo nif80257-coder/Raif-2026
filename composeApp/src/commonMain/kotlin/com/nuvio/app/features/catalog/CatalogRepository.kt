@@ -2,6 +2,7 @@ package com.nuvio.app.features.catalog
 
 import com.nuvio.app.core.poster.CustomPosterUrlRepository
 import com.nuvio.app.core.poster.withCustomPosterUrls
+import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.features.addons.AddonCatalogExtraValues
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.collection.CollectionRepository
@@ -34,6 +35,7 @@ object CatalogRepository {
 
     private var activeJob: Job? = null
     private var activeRequest: CatalogRequest? = null
+    private var cachedPages: List<CachedCatalogPage> = emptyList()
     private val scrollPositions = linkedMapOf<CatalogRequest, CatalogScrollPosition>()
 
     fun load(
@@ -53,6 +55,16 @@ object CatalogRepository {
             request = request,
             reset = true,
             forceRefresh = force,
+            // Flipping back to a shelf whose answer is seconds old shows that answer at once
+            // while the fresh request runs; a manual refresh never reads the kept page.
+            placeholder = if (force) {
+                null
+            } else {
+                cachedPages.freshCatalogPage(
+                    cacheKey = request.cacheKey(),
+                    nowMs = EpisodeReleaseDatePlatform.nowEpochMs(),
+                )
+            },
         )
     }
 
@@ -70,6 +82,9 @@ object CatalogRepository {
     fun clear() {
         activeJob?.cancel()
         activeRequest = null
+        // The kept pages are the previous profile's catalogs: a profile switch clears them with the
+        // list, so one profile's shelf is never the head start shown for another's.
+        cachedPages = emptyList()
         scrollPositions.clear()
         _uiState.value = CatalogUiState()
     }
@@ -130,17 +145,21 @@ object CatalogRepository {
         request: CatalogRequest,
         reset: Boolean,
         forceRefresh: Boolean,
+        placeholder: CachedCatalogPage? = null,
     ) {
         activeJob?.cancel()
         val current = _uiState.value
         val requestedSkip = if (reset) 0 else current.nextSkip ?: return
 
         _uiState.value = current.copy(
-            items = if (reset) emptyList() else current.items,
+            items = if (reset) placeholder?.items.orEmpty() else current.items,
             isLoading = true,
-            nextSkip = if (reset) null else current.nextSkip,
+            nextSkip = if (reset) placeholder?.nextSkip else current.nextSkip,
             errorMessage = null,
         )
+        // What the list shows while the request runs: a failed refresh leaves the kept page on
+        // screen beside its error instead of emptying a list the viewer was reading.
+        val shown = _uiState.value
 
         activeJob = scope.launch {
             runCatching {
@@ -198,8 +217,19 @@ object CatalogRepository {
                         else -> com.nuvio.app.core.poster.CustomPosterScreen.HOME
                     }
                     val posterPattern = CustomPosterUrlRepository.patternForScreen(posterScreen)
+                    val posteredItems = mergedItems.withCustomPosterUrls(posterPattern)
+                    if (reset) {
+                        cachedPages = cachedPages.withCatalogPage(
+                            CachedCatalogPage(
+                                cacheKey = request.cacheKey(),
+                                items = posteredItems,
+                                nextSkip = paginationState.nextSkip,
+                                cachedAtMs = EpisodeReleaseDatePlatform.nowEpochMs(),
+                            ),
+                        )
+                    }
                     _uiState.value = CatalogUiState(
-                        items = mergedItems.withCustomPosterUrls(posterPattern),
+                        items = posteredItems,
                         isLoading = false,
                         nextSkip = paginationState.nextSkip,
                         consecutiveDuplicatePages = paginationState.consecutiveDuplicatePages,
@@ -209,10 +239,9 @@ object CatalogRepository {
                 onFailure = { error ->
                     if (activeRequest != request) return@fold
 
-                    _uiState.value = current.copy(
-                        items = if (reset) emptyList() else current.items,
+                    _uiState.value = shown.copy(
                         isLoading = false,
-                        nextSkip = null,
+                        nextSkip = if (reset) placeholder?.nextSkip else null,
                         errorMessage = error.serverMessage() ?: error.message ?: getString(Res.string.catalog_load_failed),
                     )
                 },
@@ -225,6 +254,9 @@ object CatalogRepository {
             target = target,
             hideUnreleasedContent = HomeCatalogSettingsRepository.snapshot().hideUnreleasedContent,
         )
+
+    private fun CatalogRequest.cacheKey(): String =
+        catalogPageCacheKey(target = target, hideUnreleasedContent = hideUnreleasedContent)
 }
 
 /**

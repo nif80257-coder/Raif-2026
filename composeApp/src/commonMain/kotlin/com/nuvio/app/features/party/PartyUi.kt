@@ -1,5 +1,8 @@
 package com.nuvio.app.features.party
 
+import com.nuvio.app.core.ui.LocalReduceMotion
+import com.nuvio.app.core.ui.LocalScreenActive
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -161,12 +164,20 @@ private fun PresenceDot(
 ) {
     val tokens = MaterialTheme.nuvio
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        if (state == PartyPresenceState.Busy) {
-            val transition = rememberInfiniteTransition()
+        // The expanding ring is decoration: under Reduce Motion the presence dot keeps its colour
+        // and simply stops breathing.
+        if (state == PartyPresenceState.Busy &&
+            LocalScreenActive.current &&
+            !LocalReduceMotion.current
+        ) {
+            val transition = rememberInfiniteTransition(label = "presenceDot")
             val pulse by transition.animateFloat(
                 initialValue = 0f,
                 targetValue = 1f,
-                animationSpec = infiniteRepeatable(tween(1100), RepeatMode.Restart),
+                animationSpec = infiniteRepeatable(
+                    tween(com.nuvio.app.core.ui.NuvioTokens.Motion.ripple),
+                    RepeatMode.Restart,
+                ),
             )
             Box(
                 modifier = Modifier

@@ -11,6 +11,7 @@ import com.nuvio.app.features.addons.ManagedAddon
 import com.nuvio.app.features.addons.fetchAddonResponseText
 import com.nuvio.app.features.addons.httpGetText
 import com.nuvio.app.features.updater.VersionUtils
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -113,7 +114,9 @@ internal object RaifUpdatesRepository {
         if (_appState.value.isLoading) return
         scope.launch {
             _appState.update { it.copy(isLoading = true, error = null) }
+            // Cancellation is not a failed update check: pass it on instead of showing an error.
             val outcome = runCatching { fetchAppRelease() }
+                .onFailure { if (it is CancellationException) throw it }
             _appState.update { current ->
                 outcome.fold(
                     onSuccess = { release ->

@@ -108,7 +108,15 @@ data class RawHttpResponse(
 /** Default safety limit for generic and plugin-provided HTTP responses. */
 internal const val DefaultRawHttpResponseMaxBytes = 1024 * 1024
 
-expect suspend fun httpGetText(url: String): String
+/**
+ * A plain text GET.
+ *
+ * [proxied] says who chose the host. It is off for a host this app picked or knows — TMDB, Trakt,
+ * Simkl, MDBList, its own update bucket — and on for one a user supplied, because a host chosen in
+ * the app is only verified where the tunnel verifies it: a badge rules file is imported from any
+ * address the user types, so its address is pinned the same way an add-on's is.
+ */
+expect suspend fun httpGetText(url: String, proxied: Boolean = false): String
 
 expect suspend fun httpPostJson(url: String, body: String): String
 

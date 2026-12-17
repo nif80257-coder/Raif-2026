@@ -129,8 +129,9 @@ private class CatalogDescriptorSignature {
     fun addAddon(addon: ManagedAddon) {
         add(addon.userSetName)
         add(addon.enabled)
-        add(addon.isRefreshing)
-        add(addon.errorMessage)
+        // isRefreshing and errorMessage are deliberately absent: a silent live-sync flips both
+        // on every pass, and folding them in would change this signature — the key that decides
+        // whether the home shelves are re-fetched — even when the manifest itself is unchanged.
         add(addon.manifestUrl)
     }
 

@@ -22,6 +22,8 @@ import com.nuvio.app.core.ui.NuvioSurfaceCard
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.engineering_references_addon_protocol_body
 import nuvio.composeapp.generated.resources.engineering_references_addon_protocol_title
+import nuvio.composeapp.generated.resources.engineering_references_audit_body
+import nuvio.composeapp.generated.resources.engineering_references_audit_title
 import nuvio.composeapp.generated.resources.engineering_references_doc_note
 import nuvio.composeapp.generated.resources.engineering_references_intro
 import nuvio.composeapp.generated.resources.engineering_references_network_body
@@ -45,12 +47,14 @@ private data class EngineeringReference(
 )
 
 /**
- * The six documents this project wrote while reviewing its own sources, transport, player and
+ * The seven documents this project wrote while reviewing its own sources, transport, player and
  * references.
  *
  * The full text of each lives in `docs/` — except the add-on protocol rules, which live as the
  * project's own skill so the next change is held to them — and the app states the conclusions and
  * names the file, the way the add-on ecosystem review does, so a reader can find the long version.
+ * The last of them is the whole-project inspection: it names what was checked with which command,
+ * what it found and repaired, and what was not run on a device.
  */
 private val EngineeringReferences = listOf(
     EngineeringReference(
@@ -82,6 +86,11 @@ private val EngineeringReferences = listOf(
         document = "docs/Raif-Reference-Review.md",
         titleRes = Res.string.engineering_references_review_title,
         bodyRes = Res.string.engineering_references_review_body,
+    ),
+    EngineeringReference(
+        document = "docs/Raif-Full-Audit.md",
+        titleRes = Res.string.engineering_references_audit_title,
+        bodyRes = Res.string.engineering_references_audit_body,
     ),
 )
 

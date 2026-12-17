@@ -502,7 +502,7 @@ internal object JsBindings {
         function __normalizeHashName(hash) {
             var name = hash && hash.name ? hash.name : hash;
             name = String(name || 'SHA-256').toUpperCase().replace(/[^A-Z0-9]/g, '');
-            if (name === 'SHA1' || name === 'SHA256' || name === 'SHA384' || name === 'SHA512' || name === 'MD5') return name;
+            if (name === 'SHA1' || name === 'SHA224' || name === 'SHA256' || name === 'SHA384' || name === 'SHA512' || name === 'MD5') return name;
             throw new Error('Unsupported hash algorithm: ' + name);
         }
 

@@ -32,6 +32,25 @@ internal fun isPluginRepositoryRefreshDue(
 ): Boolean = lastUpdatedEpochMs <= 0L ||
     nowEpochMs - lastUpdatedEpochMs >= PLUGIN_REPOSITORY_REFRESH_INTERVAL_MS
 
+/**
+ * Keeps the last working code for providers that remain in a repository manifest but could not be
+ * fetched during this refresh, while dropping providers the manifest removed.
+ */
+internal fun mergeRepositoryScrapers(
+    repositoryUrl: String,
+    declaredScraperIds: List<String>,
+    refreshedScrapers: List<PluginScraper>,
+    previousScrapers: List<PluginScraper>,
+): List<PluginScraper> {
+    val refreshedById = refreshedScrapers.associateBy(PluginScraper::id)
+    val previousById = previousScrapers.associateBy(PluginScraper::id)
+
+    return declaredScraperIds.distinct().mapNotNull { scraperId ->
+        refreshedById[scraperId]?.takeIf { scraper -> scraper.repositoryUrl == repositoryUrl }
+            ?: previousById[scraperId]?.takeIf { scraper -> scraper.repositoryUrl == repositoryUrl }
+    }
+}
+
 @Serializable
 data class PluginManifest(
     val name: String,

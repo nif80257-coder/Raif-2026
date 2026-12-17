@@ -88,6 +88,7 @@ import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.platformExitApp
 import com.nuvio.app.features.addons.AddAddonResult
 import com.nuvio.app.features.addons.AddonDeepLinkInstallDialog
+import com.nuvio.app.features.addons.AddonDirectoryRepository
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.addons.isWaitingForFirstEnabledManifest
@@ -494,7 +495,19 @@ internal fun MainAppContent(
 
     var profileSwitchLoading by remember { mutableStateOf(false) }
 
-    val rootContentReady = !ownsAppRuntime || (initialHomeReady && !profileSwitchLoading)
+    // A launch that cannot finish still has to end somewhere. The overlay waits for the home screen
+    // and for a profile switch; if neither reports back — a store that never answers, a shelf that
+    // fails before it draws — it is dropped after fifteen seconds and the screen behind it is shown,
+    // instead of a spinner that never stops and an app that looks closed.
+    var launchOverlayTimedOut by remember { mutableStateOf(false) }
+    LaunchedEffect(ownsAppRuntime, showLaunchOverlay) {
+        if (!ownsAppRuntime || !showLaunchOverlay) return@LaunchedEffect
+        kotlinx.coroutines.delay(15_000)
+        launchOverlayTimedOut = true
+    }
+
+    val rootContentReady = !ownsAppRuntime ||
+        ((initialHomeReady && !profileSwitchLoading) || launchOverlayTimedOut)
     val launchOverlayVisible = ownsAppRuntime && showLaunchOverlay && !rootContentReady
     val launchOverlayState = remember(ownsAppRuntime, showLaunchOverlay) {
         MutableTransitionState(
@@ -509,6 +522,11 @@ internal fun MainAppContent(
         onRootContentReady,
     ) {
         if (ownsAppRuntime) {
+            // The home screen is drawn and usable: a launch that ends from here ended where it
+            // meant to, and the next one does not open with a report over it.
+            if (rootContentReady) {
+                com.nuvio.app.core.diagnostics.LaunchDiagnostics.recordHomeReached()
+            }
             onRootContentReady?.invoke(rootContentReady)
         }
     }
@@ -538,9 +556,16 @@ internal fun MainAppContent(
 
     LaunchedEffect(appContentGeneration) {
         if (!ownsAppRuntime) return@LaunchedEffect
-        NetworkStatusRepository.ensureStarted()
-        EpisodeReleaseNotificationsRepository.refreshAsync()
-        kotlinx.coroutines.delay(5_000)
+        // The first seconds belong to the frame the viewer is waiting for. The network watch and the
+        // release check are work nobody sees, so they start after the quiet window instead of competing
+        // with the home screen's first draw; a failure in either is a library that stays empty and
+        // notifications that catch up later — never a launch that ends on the screen the viewer just
+        // unlocked. The home screen is still declared ready five seconds after it opened, however long
+        // those two take.
+        kotlinx.coroutines.delay(com.nuvio.app.core.diagnostics.LAUNCH_QUIET_WINDOW_MS)
+        com.nuvio.app.core.concurrent.runCatchingCancellable { NetworkStatusRepository.ensureStarted() }
+        com.nuvio.app.core.concurrent.runCatchingCancellable { EpisodeReleaseNotificationsRepository.refreshAsync() }
+        kotlinx.coroutines.delay(5_000L - com.nuvio.app.core.diagnostics.LAUNCH_QUIET_WINDOW_MS)
         initialHomeReady = true
     }
 
@@ -662,14 +687,29 @@ internal fun MainAppContent(
         val syncProfileId = activeProfileId?.takeIf {
             authenticatedState != null && !authenticatedState.isAnonymous
         }
-        syncProfileId?.let(SyncManager::pullAllForProfile)
+        var leftForeground = false
+        syncProfileId?.let { profileId ->
+            launch {
+                // The launch's own pull waits out the quiet window so it does not take the radio
+                // from the frame the viewer is waiting for. A launch that went back to the
+                // background inside that window does not pull at all: the watch below asks when
+                // the viewer returns, as it does for any other return to the foreground.
+                kotlinx.coroutines.delay(com.nuvio.app.core.diagnostics.LAUNCH_QUIET_WINDOW_MS)
+                if (!leftForeground) SyncManager.pullAllForProfile(profileId)
+            }
+        }
         try {
             AppForegroundMonitor.events().collect { visibility ->
                 when (visibility) {
                     AppVisibility.Foreground -> {
+                        leftForeground = false
                         NetworkStatusRepository.requestForegroundRefresh()
                         DeviceSessionRegistration.registerIfAuthenticated()
                         MemberAccessRepository.refreshIfStale()
+                        // A source edited while the app was away is re-asked now, once the live-sync
+                        // interval has passed; the same for a directory left open on screen.
+                        AddonRepository.syncManifestsIfDue()
+                        AddonDirectoryRepository.requestRevalidation()
                         // The background transition stops transfers, and that is not a pause the
                         // viewer asked for: coming back puts those rows back to downloading.
                         DownloadsRepository.resumeAutoPausedByBackground()
@@ -680,7 +720,10 @@ internal fun MainAppContent(
                             SyncManager.stopPeriodicNuvioSyncPull()
                         }
                     }
-                    AppVisibility.Background -> SyncManager.stopPeriodicNuvioSyncPull()
+                    AppVisibility.Background -> {
+                        leftForeground = true
+                        SyncManager.stopPeriodicNuvioSyncPull()
+                    }
                 }
             }
         } finally {
@@ -876,7 +919,7 @@ internal fun MainAppContent(
         }
 
         fun openExternalStreamUrl(url: String): Boolean {
-            val opened = runCatching {
+            val opened = com.nuvio.app.core.concurrent.runCatchingCancellable {
                 uriHandler.openUri(url)
             }.isSuccess
             if (!opened) {
@@ -1898,7 +1941,7 @@ internal fun MainAppContent(
                                             pickerError = null
                                             showLibraryListPicker = true
                                             coroutineScope.launch {
-                                                runCatching {
+                                                com.nuvio.app.core.concurrent.runCatchingCancellable {
                                                     val snapshot = LibraryRepository.getMembershipSnapshot(libraryItem)
                                                     val tabs = LibraryRepository.libraryListTabs(libraryItem)
                                                     pickerTabs = tabs

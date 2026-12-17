@@ -18,17 +18,43 @@ private val ARABIC_DIACRITICS = charArrayOf(
     '\u0655', '\u0670',
 )
 
-/** Lower-cased, without Arabic diacritics or tatweel, with the letter forms folded. */
+/**
+ * True for text written in Arabic letters, which is what a catalogue hosted in English answers with
+ * nothing to. The Arabic-Indic digits alone are not: a season number is typed in them too.
+ */
+internal fun containsArabicScript(value: String): Boolean =
+    value.any { character -> character in '\u0620'..'\u06FF' || character in '\u0750'..'\u077F' }
+
+/**
+ * Lower-cased, without Arabic diacritics or tatweel, with the letter forms folded.
+ *
+ * The same title is typed with or without its hamza («أنا» and «انا»), with a ة where the source writes
+ * a ه, and with the Arabic-Indic digits where a catalogue writes ASCII ones. Folding each of those is
+ * what keeps a typed Arabic title from matching nothing in a catalogue that spells it the other way.
+ */
 internal fun normalizeSearchText(value: String): String {
     val builder = StringBuilder(value.length)
     for (character in value) {
         when {
             character in ARABIC_DIACRITICS || character == '\u0640' -> Unit
-            character == '\u0622' || character == '\u0623' || character == '\u0625' || character == '\u0627' ->
+            character == '\u0622' || character == '\u0623' || character == '\u0625' ||
+                character == '\u0627' || character == '\u0671' ->
                 builder.append('\u0627')
 
-            character == '\u0649' -> builder.append('\u064A')
+            character == '\u0649' || character == '\u06CC' -> builder.append('\u064A')
             character == '\u0629' -> builder.append('\u0647')
+            // ؤ and ئ are a hamza over a seat, which is the same word on its seat alone.
+            character == '\u0624' -> builder.append('\u0648')
+            character == '\u0626' -> builder.append('\u064A')
+            // ک and ی are the Persian forms of the same two letters, and ھ the two-eyed heh.
+            character == '\u06A9' -> builder.append('\u0643')
+            character == '\u06BE' -> builder.append('\u0647')
+            // The lam-alef ligature is two letters, so it is folded to both.
+            character == '\uFEFB' -> builder.append("\u0644\u0627")
+            character == '\uFEFC' -> builder.append("\u0644\u0622")
+            // Arabic-Indic and Extended Arabic-Indic digits are the numbers a title carries.
+            character in '\u0660'..'\u0669' -> builder.append('0' + (character - '\u0660'))
+            character in '\u06F0'..'\u06F9' -> builder.append('0' + (character - '\u06F0'))
             // Punctuation and separators are word breaks, so "Spider-Man" and "Spider Man" both
             // reduce to the same words instead of one title keeping a hyphen in the middle.
             character.isLetterOrDigit() -> builder.append(character.lowercaseChar())
@@ -90,6 +116,37 @@ internal fun <T> rankByWordMatch(
     if (normalizedQuery.isBlank() || items.size < 2) return items
 
     val scored = items.map { item -> item to searchWordScore(title(item), normalizedQuery) }
+    val matched = scored.filter { (_, score) -> score != null }
+    if (matched.isEmpty()) return items
+
+    return matched
+        .sortedByDescending { (_, score) -> score ?: 0 }
+        .map { (item, _) -> item }
+}
+
+/**
+ * The same ranking across several queries, keeping each title's best score.
+ *
+ * A query typed in Arabic is asked once as typed and once under the English title it resolved to, and
+ * a title that covers either one is a match: keeping the best score means the Arabic and the English
+ * spellings of one film are ranked side by side instead of the Arabic pass hiding the English rows.
+ */
+internal fun <T> rankByWordMatch(
+    items: List<T>,
+    queries: List<String>,
+    title: (T) -> String,
+): List<T> {
+    val normalizedQueries = queries
+        .map(::normalizeSearchText)
+        .filter { query -> query.isNotBlank() }
+        .distinct()
+    if (normalizedQueries.isEmpty() || items.size < 2) return items
+    if (normalizedQueries.size == 1) return rankByWordMatch(items, queries.first(), title)
+
+    val scored = items.map { item ->
+        val name = title(item)
+        item to normalizedQueries.mapNotNull { query -> searchWordScore(name, query) }.maxOrNull()
+    }
     val matched = scored.filter { (_, score) -> score != null }
     if (matched.isEmpty()) return items
 

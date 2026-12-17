@@ -42,8 +42,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,6 +57,7 @@ import com.nuvio.app.core.ui.NuvioScreenHeader
 import com.nuvio.app.core.ui.NuvioSectionLabel
 import com.nuvio.app.core.ui.NuvioStatusModal
 import com.nuvio.app.core.ui.NuvioSurfaceCard
+import com.nuvio.app.core.ui.rememberClipboardCopier
 import com.nuvio.app.core.ui.withDuplicateSafeLazyKeys
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -75,7 +74,7 @@ fun CollectionManagementScreen(
 ) {
     val collections by CollectionRepository.collections.collectAsState()
     val scope = rememberCoroutineScope()
-    val clipboardManager = LocalClipboardManager.current
+    val clipboardCopier = rememberClipboardCopier()
     var showImportDialog by remember { mutableStateOf(false) }
     var importText by remember { mutableStateOf("") }
     var importError by remember { mutableStateOf<String?>(null) }
@@ -90,9 +89,7 @@ fun CollectionManagementScreen(
             ) {
                 IconButton(onClick = {
                     val json = CollectionRepository.exportToJson()
-                    showCopyError = runCatching {
-                        clipboardManager.setText(AnnotatedString(json))
-                    }.isFailure
+                    clipboardCopier.copy(json) { written -> showCopyError = !written }
                 }) {
                     Icon(
                         imageVector = Icons.Rounded.ContentCopy,

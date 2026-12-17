@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
@@ -26,16 +28,19 @@ import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,16 +66,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import coil3.compose.AsyncImage
+import com.nuvio.app.core.ui.NuvioBottomSheetActionRow
+import com.nuvio.app.core.ui.NuvioBottomSheetDivider
 import com.nuvio.app.core.ui.NuvioIconActionButton
 import com.nuvio.app.core.ui.NuvioInfoBadge
 import com.nuvio.app.core.ui.NuvioInputField
+import com.nuvio.app.core.ui.NuvioModalBottomSheet
 import com.nuvio.app.core.ui.NuvioPrimaryButton
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.NuvioScreenHeader
 import com.nuvio.app.core.ui.NuvioSectionLabel
 import com.nuvio.app.core.ui.NuvioStatusModal
 import com.nuvio.app.core.ui.NuvioSurfaceCard
+import com.nuvio.app.core.ui.NuvioToastController
+import com.nuvio.app.core.ui.dismissNuvioBottomSheet
 import com.nuvio.app.features.home.ContentFilterRepository
+import com.nuvio.app.features.profiles.NuvioProfile
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.settings.SourcesTransferDialog
 import com.nuvio.app.features.streams.AddonSpeedMemory
@@ -124,6 +135,17 @@ internal fun AddonsSettingsPageContent(
     var urlEditTarget by remember { mutableStateOf<ManagedAddon?>(null) }
     var resetBuiltInVisible by rememberSaveable { mutableStateOf(false) }
     var isResettingBuiltIns by remember { mutableStateOf(false) }
+    var copyFromProfileVisible by rememberSaveable { mutableStateOf(false) }
+    val copyDoneMessage = stringResource(Res.string.addons_copy_sources_done)
+    val copyEmptyMessage = stringResource(Res.string.addons_copy_sources_empty)
+    val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
+    val activeProfileIndex = profileState.activeProfile?.profileIndex
+    val activeSharesPrimaryAddons = profileState.activeProfile
+        ?.let { profile -> profile.profileIndex != 1 && profile.usesPrimaryAddons }
+        ?: false
+    val otherProfiles = remember(profileState.profiles, activeProfileIndex) {
+        profileState.profiles.filterNot { profile -> profile.profileIndex == activeProfileIndex }
+    }
 
     // Repositories the user folded away, so the screen keeps only the ones being worked on.
     var collapsedSourceRepositories by remember { mutableStateOf(setOf<String>()) }
@@ -214,6 +236,27 @@ internal fun AddonsSettingsPageContent(
                 text = stringResource(Res.string.sources_transfer_title),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        // A profile that shares the primary profile's sources has no list of its own to write,
+        // so the copy is not offered there: it would change the primary profile instead.
+        if (!activeSharesPrimaryAddons && otherProfiles.isNotEmpty() && uiState.addons.isNotEmpty()) {
+            SectionHeader(stringResource(Res.string.addons_copy_sources_title))
+            Button(
+                onClick = { copyFromProfileVisible = true },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = stringResource(Res.string.addons_copy_sources_title),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                text = stringResource(Res.string.addons_copy_sources_description),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
@@ -567,6 +610,16 @@ internal fun AddonsSettingsPageContent(
     val pendingDeletionUrl = addonPendingDeletionUrl
     if (sourcesTransferVisible) {
         SourcesTransferDialog(onDismiss = { sourcesTransferVisible = false })
+    }
+    if (copyFromProfileVisible) {
+        SourcesCopyFromProfileSheet(
+            profiles = otherProfiles,
+            onDismiss = { copyFromProfileVisible = false },
+            onProfileChosen = { profile ->
+                val copied = AddonRepository.copyPreferencesFromProfile(profile.profileIndex)
+                NuvioToastController.show(if (copied) copyDoneMessage else copyEmptyMessage)
+            },
+        )
     }
     if (addonReviewVisible) {
         AddonEcosystemReviewDialog(onDismiss = { addonReviewVisible = false })
@@ -1805,5 +1858,54 @@ private fun localizedDirectoryTypeLabel(type: String): String = when (type.trim(
     "anime" -> stringResource(Res.string.media_anime)
     else -> type.replaceFirstChar { character ->
         if (character.isLowerCase()) character.titlecase() else character.toString()
+    }
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SourcesCopyFromProfileSheet(
+    profiles: List<NuvioProfile>,
+    onDismiss: () -> Unit,
+    onProfileChosen: (NuvioProfile) -> Unit,
+) {
+    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
+    val coroutineScope = rememberCoroutineScope()
+
+    NuvioModalBottomSheet(
+        onDismissRequest = {
+            coroutineScope.launch {
+                dismissNuvioBottomSheet(sheetState = sheetState, onDismiss = onDismiss)
+            }
+        },
+        sheetState = sheetState,
+    ) {
+        Text(
+            text = stringResource(Res.string.addons_copy_sources_sheet_title),
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+        )
+        NuvioBottomSheetDivider()
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 16.dp),
+        ) {
+            items(profiles, key = { profile -> profile.profileIndex }) { profile ->
+                NuvioBottomSheetActionRow(
+                    title = profile.name.ifBlank {
+                        stringResource(Res.string.profile_label_number, profile.profileIndex)
+                    },
+                    onClick = {
+                        onProfileChosen(profile)
+                        coroutineScope.launch {
+                            dismissNuvioBottomSheet(sheetState = sheetState, onDismiss = onDismiss)
+                        }
+                    },
+                )
+            }
+        }
     }
 }

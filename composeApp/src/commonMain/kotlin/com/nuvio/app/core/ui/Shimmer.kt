@@ -55,7 +55,7 @@ internal fun SkeletonAnimationProvider(content: @Composable () -> Unit) {
             animation.progress.snapTo(0f)
             animation.progress.animateTo(
                 targetValue = 1f,
-                animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing)),
+                animationSpec = infiniteRepeatable(tween(NuvioTokens.Motion.ambient, easing = LinearEasing)),
             )
         }
     }

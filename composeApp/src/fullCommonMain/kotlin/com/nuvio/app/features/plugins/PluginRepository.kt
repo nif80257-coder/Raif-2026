@@ -467,52 +467,62 @@ actual object PluginRepository {
             val manifest = PluginManifestParser.parse(payload)
             val baseUrl = manifestUrl.substringBefore("?").removeSuffix("/manifest.json")
 
-            val scrapers = manifest.scrapers
+            val eligibleScrapers = manifest.scrapers
                 .filter { scraper -> scraper.isSupportedOnCurrentPlatform() }
                 .filterNot { scraper -> isExcludedProviderScraper(scraper.id) }
-                .mapNotNull { info ->
-                    val codeUrl = if (info.filename.startsWith("http://") || info.filename.startsWith("https://")) {
-                        info.filename
-                    } else {
-                        "$baseUrl/${info.filename.trimStart('/')}"
-                    }
-                    runCatchingCancellable {
-                        val code = fetchProviderText(codeUrl)
-                        val scraperId = "${manifestUrl.lowercase()}:${info.id}"
-                        val cached = PluginStorage.saveScraperCode(
-                            profileId = storageProfileId,
-                            scraperId = scraperId,
-                            code = code,
-                            overwrite = true,
-                        )
-                        if (!cached) {
-                            log.w { "Failed to cache plugin scraper $scraperId" }
-                        }
-                        val previous = previousScrapers[scraperId]
-                        val enabled = when {
-                            !info.enabled -> false
-                            previous != null -> previous.enabled
-                            else -> info.enabled
-                        }
-
-                        PluginScraper(
-                            id = scraperId,
-                            repositoryUrl = manifestUrl,
-                            name = info.name,
-                            description = info.description.orEmpty(),
-                            version = info.version,
-                            filename = info.filename,
-                            supportedTypes = info.supportedTypes,
-                            enabled = enabled,
-                            manifestEnabled = info.enabled,
-                            hasSettings = info.hasSettings || code.contains("onSettings"),
-                            logo = info.logo,
-                            contentLanguage = info.contentLanguage ?: emptyList(),
-                            formats = info.formats ?: info.supportedFormats,
-                            code = code,
-                        )
-                    }.getOrNull()
+            val declaredScraperIds = eligibleScrapers.map { info -> "${manifestUrl.lowercase()}:${info.id}" }
+            val refreshedScrapers = eligibleScrapers.mapNotNull { info ->
+                val scraperId = "${manifestUrl.lowercase()}:${info.id}"
+                val codeUrl = if (info.filename.startsWith("http://") || info.filename.startsWith("https://")) {
+                    info.filename
+                } else {
+                    "$baseUrl/${info.filename.trimStart('/')}"
                 }
+                runCatchingCancellable {
+                    val code = fetchProviderText(codeUrl)
+                    val cached = PluginStorage.saveScraperCode(
+                        profileId = storageProfileId,
+                        scraperId = scraperId,
+                        code = code,
+                        overwrite = true,
+                    )
+                    if (!cached) {
+                        log.w { "Failed to cache plugin scraper $scraperId" }
+                    }
+                    val previous = previousScrapers[scraperId]
+                    val enabled = when {
+                        !info.enabled -> false
+                        previous != null -> previous.enabled
+                        else -> info.enabled
+                    }
+
+                    PluginScraper(
+                        id = scraperId,
+                        repositoryUrl = manifestUrl,
+                        name = info.name,
+                        description = info.description.orEmpty(),
+                        version = info.version,
+                        filename = info.filename,
+                        supportedTypes = info.supportedTypes,
+                        enabled = enabled,
+                        manifestEnabled = info.enabled,
+                        hasSettings = info.hasSettings || code.contains("onSettings"),
+                        logo = info.logo,
+                        contentLanguage = info.contentLanguage ?: emptyList(),
+                        formats = info.formats ?: info.supportedFormats,
+                        code = code,
+                    )
+                }.onFailure {
+                    // Keep serving the last cached code when one file fails during a repository refresh.
+                    log.w { "Could not refresh plugin scraper ${info.id}; keeping its last available version" }
+                }.getOrNull()
+            }
+            val scrapers = mergeRepositoryScrapers(
+                repositoryUrl = manifestUrl,
+                declaredScraperIds = declaredScraperIds,
+                refreshedScrapers = refreshedScrapers,
+                previousScrapers = previousScrapers.values.toList(),
+            )
 
             // A repository whose every provider was dropped — anime only, or unavailable on iOS —
             // would be installed empty: it would take a row in settings, be refreshed for ever and
@@ -527,7 +537,9 @@ actual object PluginRepository {
                 name = manifest.name,
                 description = manifest.description,
                 version = manifest.version,
-                scraperCount = scrapers.size,
+                // Keep the manifest's eligible count so a provider with no previous code is retried
+                // on the next initialization instead of disappearing until the next six-hour refresh.
+                scraperCount = declaredScraperIds.size,
                 lastUpdated = currentEpochMillis(),
                 isRefreshing = false,
                 errorMessage = null,

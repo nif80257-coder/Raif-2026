@@ -7,6 +7,7 @@ import com.nuvio.app.features.tracking.buildTrackingMediaReference
 import com.nuvio.app.features.watching.domain.isShortPlaceholderDuration
 import com.nuvio.app.features.watchprogress.WatchProgressPlaybackSession
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
+import kotlinx.coroutines.CancellationException
 
 internal fun PlayerLaunch.externalPlaybackSession(): WatchProgressPlaybackSession = WatchProgressPlaybackSession(
     profileId = profileId,
@@ -70,6 +71,10 @@ internal suspend fun recordExternalPlaybackProgress(
                         progressPercent = (result.positionMs.toDouble() / durationMs.toDouble() * 100).coerceIn(0.0, 100.0),
                     ),
                 )
+            }.onFailure { error ->
+                // The hand-back finishing is not a failed stop report: a cancellation is
+                // passed on instead of being swallowed here.
+                if (error is CancellationException) throw error
             }
         }
     }

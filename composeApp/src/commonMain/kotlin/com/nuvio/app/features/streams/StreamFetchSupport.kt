@@ -47,11 +47,9 @@ internal const val MIN_STREAM_SOURCE_TIMEOUT_MS = 6_000L
  * How long a source that usually answers in [averageElapsedMs] may take this time.
  *
  * Six times its own measured average plus three seconds, never less than
- * [MIN_STREAM_SOURCE_TIMEOUT_MS] and never more than [STREAM_SOURCE_TIMEOUT_MS]: a source
- * measured at half a second gets six seconds, one measured at two seconds keeps the whole budget.
- * A source that has always answered in a fraction of a second does not suddenly need fifteen, and
- * holding its slot that long is exactly what makes the sources behind it wait. A source that does
- * need the full budget — or that has never been measured — still gets it.
+ * [MIN_STREAM_SOURCE_TIMEOUT_MS] and never more than [STREAM_SOURCE_TIMEOUT_MS]. A source that
+ * usually takes eight seconds still needs time to deliver that answer when backups are requested;
+ * the backup policy decides whether to ask it, not an impossible deadline after asking.
  */
 internal fun streamSourceTimeoutMs(averageElapsedMs: Long?): Long {
     val average = averageElapsedMs?.takeIf { it > 0L } ?: return STREAM_SOURCE_TIMEOUT_MS
@@ -242,6 +240,21 @@ private data class RankedStream(
     val stream: StreamItem,
     val quality: Int,
     val readiness: Int,
+    /**
+     * How quickly a torrent is expected to start, from the peers it already knows about.
+     *
+     * A hash whose stream names its own trackers has peers to announce to on the first request, and
+     * one that names a file index starts that file instead of waiting for the pack's metadata; the
+     * public tracker set alone is the slowest start of the three.
+     */
+    val swarmRank: Int,
+    /**
+     * The peer count the stream's own text names, or -1 when it names none.
+     *
+     * A torrent a source itself labels as having no peers cannot start here, so it is listed after
+     * every swarm that can; between two live swarms the better seeded one starts sooner.
+     */
+    val seeders: Int,
     /** Size as a last tie-breaker: at the same quality and readiness the bigger file is the better copy. */
     val sizeBytes: Long,
     val sourceKey: String,
@@ -253,14 +266,23 @@ internal fun List<StreamItem>.sortedForGroupedDisplay(
     preferredQualityRank: Int? = null,
 ): List<StreamItem> {
     if (isEmpty()) return this
+    // A torrent the add-on itself labels with no peers never starts; it is dropped from the list, but
+    // only while something else is left to play, so a list whose every row is a dead swarm still shows.
+    val candidates = if (any { stream -> stream.isDeadSwarm() }) {
+        filterNot { stream -> stream.isDeadSwarm() }.ifEmpty { this }
+    } else {
+        this
+    }
     // The comparator used to decode the quality out of each title on every comparison, which is
     // O(n log n) string scans over a list that can carry hundreds of streams. Rank each stream
     // once, then sort on plain integers.
-    val ranked = map { stream ->
+    val ranked = candidates.map { stream ->
         RankedStream(
             stream = stream,
             quality = stream.qualityRank(),
             readiness = stream.playbackReadinessRank(),
+            swarmRank = stream.swarmStartRank(),
+            seeders = stream.torrentSeeders() ?: -1,
             sizeBytes = stream.behaviorHints.videoSize?.coerceAtLeast(0L) ?: 0L,
             sourceKey = stream.sourceName.orEmpty().lowercase(),
             labelKey = stream.streamLabel.lowercase(),
@@ -273,6 +295,11 @@ internal fun List<StreamItem>.sortedForGroupedDisplay(
                 ?: -item.quality
         }
             .thenByDescending { item -> item.readiness }
+            // Two torrents of the same quality both need a resolve: the one whose stream names its own
+            // trackers and a file starts from a peer set on the first announce, so it is listed first.
+            .thenByDescending { item -> item.swarmRank }
+            // Between two swarms that equal on that, the one with more peers starts sooner.
+            .thenByDescending { item -> item.seeders }
             .thenByDescending { item -> item.sizeBytes }
             .thenBy { item -> item.sourceKey }
             .thenBy { item -> item.labelKey }
@@ -509,6 +536,56 @@ private fun StreamItem.playbackReadinessRank(): Int = when {
     isTorrentStream -> 1
     else -> 0
 }
+
+/**
+ * How quickly a torrent stream is expected to start, so two torrents of the same quality are not
+ * ordered by whichever add-on answered first.
+ *
+ * A stream that names its own trackers has somewhere to announce on the first request, and one that
+ * names its file index starts that file instead of reading the pack's whole metadata; a hash that names
+ * neither bootstraps from the public set alone, which is the slow start this ranks last.
+ */
+internal fun StreamItem.swarmStartRank(): Int {
+    if (!isTorrentStream) return 0
+    var rank = 0
+    if (p2pTrackers.isNotEmpty()) rank += 2
+    if (p2pFileIdx != null) rank += 1
+    return rank
+}
+
+/**
+ * True when the stream's own text names a swarm that holds no peers at all.
+ *
+ * "0 peers" is the one reading worth acting on: such a row would hold the player on a black screen and
+ * never start. A stream that names no count is never treated as dead, because the protocol has no field
+ * for the count and most add-ons leave it out.
+ */
+internal fun StreamItem.isDeadSwarm(): Boolean =
+    isTorrentStream && torrentSeeders() == 0
+
+/**
+ * The peers the stream's own text says its swarm has, or null when it names none.
+ *
+ * The Stremio protocol has no field for the count, so a torrent add-on writes it into the title or the
+ * description: Torrentio as `👤 42`, MediaFusion as `Seeders: 42`, others as `S:42`. Reading it is
+ * what lets the list put a well-seeded hash above a thinly seeded one, and a labelled empty swarm last.
+ */
+internal fun StreamItem.torrentSeeders(): Int? {
+    if (!isTorrentStream) return null
+    val text = listOfNotNull(name, title, description).joinToString("\n")
+    return text.torrentSeederCount()
+}
+
+private val torrentSeederPatterns = listOf(
+    Regex("""👤\s*(\d{1,7})"""),
+    Regex("""(?:seeders?|seeds?)\s*[:=]?\s*(\d{1,7})""", RegexOption.IGNORE_CASE),
+    Regex("""\bS\s*:\s*(\d{1,7})\b"""),
+)
+
+internal fun String.torrentSeederCount(): Int? =
+    torrentSeederPatterns.firstNotNullOfOrNull { pattern ->
+        pattern.find(this)?.groupValues?.getOrNull(1)?.toIntOrNull()
+    }
 
 private fun String.fallbackRepositoryLabel(): String {
     val withoutQuery = substringBefore("?")

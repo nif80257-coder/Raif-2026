@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.cos
@@ -57,7 +58,11 @@ fun DisintegratingContainer(
             onDisintegratedState.value()
             return@LaunchedEffect
         }
-        val bitmap = runCatching { graphicsLayer.toImageBitmap() }.getOrNull()
+        // Cancelling the effect is the screen leaving for another reason (a replacement
+        // screen, say): that is not the burn-away finishing, so it is passed on.
+        val bitmap = runCatching { graphicsLayer.toImageBitmap() }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrNull()
         if (bitmap == null) {
             onDisintegrationStartedState.value()
             onDisintegratedState.value()

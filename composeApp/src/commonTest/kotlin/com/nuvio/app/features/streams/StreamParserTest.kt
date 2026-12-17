@@ -338,4 +338,41 @@ class StreamParserTest {
         assertEquals("https://cdn.example/video.mp4", streams.last().playableDirectUrl)
         assertEquals(null, streams.last().infoHash)
     }
+
+    @Test
+    fun `parse accepts v2 hashes and rejects base32 characters outside its alphabet`() {
+        val v2Hash = "ab".repeat(32)
+        val streams = StreamParser.parse(
+            payload = """{"streams":[{"infoHash":"$v2Hash"},{"infoHash":"${"i".repeat(32)}"}]}""",
+            addonName = "Addon",
+            addonId = "addon.id",
+        )
+
+        assertEquals(listOf(v2Hash), streams.map { it.infoHash })
+    }
+
+    @Test
+    fun `malformed optional fields do not discard other streams and unsafe trackers are dropped`() {
+        val streams = StreamParser.parse(
+            payload = """
+                {"streams":[
+                  {
+                    "infoHash":"0123456789abcdef0123456789abcdef01234567",
+                    "name":{"unexpected":"object"},
+                    "fileIdx":-1,
+                    "sources":[{},"tracker:udp://127.0.0.1:6969/announce","tracker:udp://tracker.example.org:6969/announce"]
+                  },
+                  {"url":"https://cdn.example.org/video.mp4"}
+                ]}
+            """.trimIndent(),
+            addonName = "Untrusted",
+            addonId = "addon.id",
+        )
+
+        assertEquals(2, streams.size)
+        assertEquals(null, streams.first().name)
+        assertEquals(null, streams.first().fileIdx)
+        assertEquals(listOf("udp://tracker.example.org:6969/announce"), streams.first().p2pTrackers)
+        assertEquals("https://cdn.example.org/video.mp4", streams.last().playableDirectUrl)
+    }
 }

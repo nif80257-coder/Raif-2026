@@ -26,8 +26,20 @@ class StreamSourceTimeoutTest {
     }
 
     @Test
-    fun `a recorded timeout does not raise the budget above the cap`() {
+    fun `a source measured slow keeps enough time to repeat its known-good response time`() {
         assertEquals(15_000L, streamSourceTimeoutMs(15_000L))
+        assertEquals(15_000L, streamSourceTimeoutMs(8_000L))
+    }
+
+    @Test
+    fun `a source measured just under slow keeps its adaptive budget`() {
+        // 7.9 s is a valid response time: 6 × 7.9 + 3 s is capped at the full budget.
+        assertEquals(15_000L, streamSourceTimeoutMs(7_900L))
+    }
+
+    @Test
+    fun `a slow backup source is not timed out before its measured response can arrive`() {
+        assertEquals(15_000L, streamSourceTimeoutMs(8_000L))
     }
 
     @Test

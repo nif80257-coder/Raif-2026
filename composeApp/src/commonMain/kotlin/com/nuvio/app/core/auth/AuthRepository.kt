@@ -2,6 +2,7 @@ package com.nuvio.app.core.auth
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.concurrent.runCatchingCancellable
+import com.nuvio.app.core.diagnostics.LaunchDiagnostics
 import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.core.storage.LocalAccountDataCleaner
 import com.nuvio.app.features.profiles.ProfileRepository
@@ -37,7 +38,7 @@ const val SUPABASE_AUTH_REDIRECT_URL = "raif://auth/callback"
 const val SUPABASE_PASSWORD_RECOVERY_REDIRECT_URL = SUPABASE_AUTH_REDIRECT_URL
 
 object AuthRepository {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = com.nuvio.app.core.concurrent.appScope(Dispatchers.Default)
     private val log = Logger.withTag("AuthRepository")
 
     private val _state = MutableStateFlow<AuthState>(AuthState.Loading)
@@ -57,6 +58,27 @@ object AuthRepository {
     fun initialize() {
         if (initialized) return
         initialized = true
+
+        // Safe start. Installing a build over the same bundle identifier is an update, so everything
+        // this app ever wrote to its preferences — a profile payload in an older shape, a library that
+        // no longer parses, an account id that no longer matches — is still there on the first launch
+        // of the new build. A launch that dies twice before the home screen is a launch telling us the
+        // stored state is what it cannot get past, so it is dropped once and the app opens on defaults
+        // instead of closing on state that no longer matches the code. No media, no credentials and no
+        // add-on secrets live in that state; they are read again when the profile loads.
+        //
+        // Once per streak, and not on every launch of it: a launch that died early for a reason other
+        // than the stored state ends again after the reset, and dropping it each time took the viewer's
+        // profiles, add-ons and settings over and over and brought the access-code gate back with
+        // nothing behind it on every launch.
+        if (LaunchDiagnostics.shouldWipeStoredState()) {
+            LaunchDiagnostics.recordStage("safe start: reset stored state")
+            // Recorded before the reset, not after it: a reset that ends the launch must not be
+            // attempted again by the next launch.
+            LaunchDiagnostics.markStoredStateWiped()
+            runCatchingCancellable { LocalAccountDataCleaner.wipe() }
+            LaunchDiagnostics.recordStage("safe start: stored state reset")
+        }
 
         val savedAnonId = AuthStorage.loadAnonymousUserId()
         if (savedAnonId != null) {

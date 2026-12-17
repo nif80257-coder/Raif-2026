@@ -39,9 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,6 +51,7 @@ import com.nuvio.app.core.ui.NuvioScreenHeader
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioSafeBottomPadding
+import com.nuvio.app.core.ui.rememberClipboardCopier
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_remove
@@ -88,7 +87,7 @@ internal fun PartyHistoryScreen(
     val entries by PartyHistoryRepository.entries.collectAsStateWithLifecycle()
     val partyState by PartyRepository.state.collectAsStateWithLifecycle()
     val livePartyId = partyState.party?.id
-    val clipboard = LocalClipboardManager.current
+    val clipboardCopier = rememberClipboardCopier()
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     var tab by rememberSaveable { mutableStateOf(HostedTab) }
@@ -113,9 +112,12 @@ internal fun PartyHistoryScreen(
             busy = false
             val party = PartyRepository.state.value.party
             if (error == null && party != null) {
-                clipboard.setText(AnnotatedString(partyInviteLink(party.code)))
-                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                NuvioToastController.show(getString(Res.string.party_invite_copied))
+                clipboardCopier.copy(partyInviteLink(party.code)) { written ->
+                    if (written) {
+                        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                        NuvioToastController.show(getString(Res.string.party_invite_copied))
+                    }
+                }
                 onOpenParty()
             } else if (error != null) {
                 NuvioToastController.show(getString(error.messageRes))

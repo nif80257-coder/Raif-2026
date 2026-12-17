@@ -1,5 +1,7 @@
 package com.nuvio.app.features.p2p
 
+import com.nuvio.app.features.addons.isSafePublicWebUrl
+
 /**
  * The public announce URLs a torrent opened by the app is registered with.
  *
@@ -49,15 +51,50 @@ internal object PublicTrackers {
         "udp://tamas3.ynh.fr:6969/announce",
         "udp://tracker.auctor.tv:6969/announce",
         "http://tracker.renfei.net:8080/announce",
+        // HTTP(S) announce endpoints answer in one round trip on a network that throttles UDP,
+        // which is what makes the first peer appear within a second on a slow mobile link.
+        "https://tracker.tamersunion.org:443/announce",
+        "https://tracker.qu.ax:443/announce",
+        "https://tracker.dler.org:443/announce",
+        "https://opentracker.i2p.rocks:443/announce",
+        "https://tracker.gbitt.info:443/announce",
     ).distinct()
 
     /**
-     * The trackers to announce for one torrent: the public set first, then whatever the stream
-     * named itself, with each announce URL kept once.
+     * The trackers to announce for one torrent.
+     *
+     * The stream's own `sources` come first: they are the ones its author knows hold the file, and
+     * announcing to them is what turns a cold hash into a peer set. The public set follows, so a
+     * magnet that names no tracker still reaches peers. A source that lists the same announce URL
+     * twice, in either casing, costs one request either way, so it is kept once.
      */
-    fun withStreamTrackers(streamTrackers: List<String>): List<String> =
-        (All + streamTrackers)
+    fun withStreamTrackers(streamTrackers: List<String>): List<String> {
+        val seen = mutableSetOf<String>()
+        return (streamTrackers + All)
             .map { tracker -> tracker.trim() }
-            .filter { tracker -> tracker.isNotEmpty() }
-            .distinct()
+            .filter(::isSafeTorrentTrackerUrl)
+            .filter { tracker -> seen.add(tracker.lowercase()) }
+    }
+}
+
+/** Accepts only public UDP, HTTP or HTTPS announce URLs from an add-on. */
+internal fun isSafeTorrentTrackerUrl(value: String): Boolean {
+    val tracker = value.trim()
+    if (tracker.isEmpty() || tracker.length > 8_192 || '#' in tracker || '\\' in tracker) return false
+    if (tracker.any(Char::isISOControl)) return false
+
+    val scheme = tracker.substringBefore("://", "").lowercase()
+    if (scheme !in setOf("udp", "http", "https")) return false
+    val remainder = tracker.substringAfter("://", "")
+    val authority = remainder.substringBeforeAny('/', '?', '#')
+    if (authority.isBlank() || authority.any(Char::isWhitespace)) return false
+
+    // Addon URL policy also validates the authority, port and private/special-use IP ranges.
+    // The tracker scheme is checked above; HTTPS here is only a host-validation wrapper.
+    return isSafePublicWebUrl("https://${remainder.replace(" ", "%20")}")
+}
+
+private fun String.substringBeforeAny(vararg delimiters: Char): String {
+    val end = indexOfAny(delimiters).takeIf { it >= 0 } ?: length
+    return substring(0, end)
 }

@@ -37,6 +37,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.nuvio.app.core.format.formatLocalDateTime
 import com.nuvio.app.core.ui.NuvioInfoBadge
 import com.nuvio.app.core.ui.NuvioInputField
 import com.nuvio.app.core.ui.NuvioPrimaryButton
@@ -107,6 +108,19 @@ private fun AddonDirectoryContent(
             item(key = "directory-count") {
                 Text(
                     text = stringResource(Res.string.addons_directory_count, state.entries.size),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        if (state.fetchedAtMs > 0L) {
+            item(key = "directory-updated") {
+                Text(
+                    text = stringResource(
+                        Res.string.addons_directory_updated,
+                        formatLocalDateTime(state.fetchedAtMs),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

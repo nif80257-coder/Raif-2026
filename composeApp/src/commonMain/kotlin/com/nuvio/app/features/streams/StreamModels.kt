@@ -1,6 +1,7 @@
 package com.nuvio.app.features.streams
 
 import com.nuvio.app.core.build.AppFeaturePolicy
+import com.nuvio.app.features.p2p.isSafeTorrentTrackerUrl
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.servers.ServerPlaybackTarget
 import io.ktor.http.Url
@@ -142,7 +143,8 @@ data class StreamItem(
             .filter { it.startsWith("tracker:") }
             .map { it.removePrefix("tracker:").trim() }
             .filter { it.isNotEmpty() }
-            .distinct()
+            .filter(::isSafeTorrentTrackerUrl)
+            .distinctBy { it.lowercase() }
             .toList()
 
     val isAddonDebridCandidate: Boolean
@@ -246,8 +248,16 @@ private fun String?.extractTorrentSchemeFileIdx(): Int? {
  * both answers name a torrent by it.
  */
 internal fun String.isValidInfoHash(): Boolean =
-    (length == 40 && all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' }) ||
-        (length == 32 && all { it in '2'..'7' || it.lowercaseChar() in 'a'..'z' })
+    (length == 40 || length == 64) && all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' } ||
+        length == 32 && all { character ->
+            val normalized = character.lowercaseChar()
+            normalized in '2'..'7' ||
+                normalized in 'a'..'h' ||
+                normalized in 'j'..'k' ||
+                normalized in 'm'..'n' ||
+                normalized in 'p'..'t' ||
+                normalized in 'v'..'z'
+        }
 
 private fun String?.normalizedInfoHash(): String? =
     this

@@ -1,5 +1,8 @@
 package com.nuvio.app.features.library
 
+import com.nuvio.app.core.ui.LocalReduceMotion
+import com.nuvio.app.core.ui.LocalScreenActive
+
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -59,12 +62,24 @@ private fun FlowingDownloadIcon() {
     val dimAlpha = MaterialTheme.nuvio.opacity.overlayLight
     val colors = palette.accentGradient.takeIf { it.size >= 2 }
         ?: listOf(palette.secondary, palette.secondary.copy(alpha = dimAlpha))
-    val phase by rememberInfiniteTransition(label = "downloadsFlow").animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(durationMillis = 1600, easing = LinearEasing)),
-        label = "downloadsFlowPhase",
-    )
+    // The sweep across the glyph is texture: under Reduce Motion it holds at its starting frame
+    // and the icon is drawn exactly as it is.
+    val phase = if (LocalScreenActive.current && !LocalReduceMotion.current) {
+        val flowed by rememberInfiniteTransition(label = "downloadsFlow").animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                tween(
+                    durationMillis = com.nuvio.app.core.ui.NuvioTokens.Motion.drift,
+                    easing = LinearEasing,
+                ),
+            ),
+            label = "downloadsFlowPhase",
+        )
+        flowed
+    } else {
+        0f
+    }
     DownloadIcon(
         modifier = Modifier
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }

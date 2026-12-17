@@ -21,12 +21,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.interop.UIKitViewController
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.viewinterop.UIKitInteropProperties
+import androidx.compose.ui.viewinterop.UIKitViewController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.touchlab.kermit.Logger
 import kotlinx.cinterop.ExperimentalForeignApi
-import kotlinx.cinterop.useContents
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.serialization.encodeToString
@@ -380,16 +380,15 @@ actual fun PlatformPlayerSurface(
                         )
                     }
                 },
-            onResize = { viewController, rect ->
-                viewController.view.setFrame(rect)
-                rect.useContents {
-                    bridge.syncVideoSurfaceLayout(
-                        width = size.width,
-                        height = size.height,
-                    )
-                }
-            },
-            interactive = false,
+            // The player view is driven by the bridge, not by touches: interaction is off, so Compose
+            // keeps the touches it would otherwise hand to the view after its 150 ms wait. The
+            // view's frame is no longer set by hand: the interop view takes it from Compose's
+            // layout, and the video surface follows the size above through
+            // `syncVideoSurfaceLayout`.
+            properties = UIKitInteropProperties(
+                isInteractive = false,
+                isNativeAccessibilityEnabled = false,
+            ),
         )
         StyledSubtitleOverlay(subtitleText, subtitleStyle)
         

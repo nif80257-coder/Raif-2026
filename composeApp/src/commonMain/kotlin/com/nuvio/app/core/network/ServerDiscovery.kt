@@ -1,6 +1,7 @@
 package com.nuvio.app.core.network
 
 import com.nuvio.app.core.build.AppVersionConfig
+import com.nuvio.app.core.concurrent.runCatchingCancellable
 import com.nuvio.app.features.addons.httpRequestRaw
 import io.ktor.http.Url
 import kotlinx.coroutines.CancellationException
@@ -148,7 +149,7 @@ object ServerDiscoveryService {
     private const val requestTimeoutMs = 15_000L
     private const val maxDocumentBytes = 64 * 1024
 
-    suspend fun discover(input: String): Result<ServerConfiguration> = runCatching {
+    suspend fun discover(input: String): Result<ServerConfiguration> = runCatchingCancellable {
         val discoveryUrl = ServerDiscoveryPolicy.discoveryUrl(input)
         if (ServerDiscoveryPolicy.isOfficial(discoveryUrl)) {
             throw ServerDiscoveryException(ServerDiscoveryFailure.OfficialServer)

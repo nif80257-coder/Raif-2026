@@ -22,7 +22,7 @@ private const val VerificationIntervalMs = 15L * 60L * 1_000L
 private val RetryDelaysMs = listOf(1_000L, 2_000L, 4_000L)
 
 object MemberAccessRepository {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = com.nuvio.app.core.concurrent.appScope(Dispatchers.Default)
     private val log = Logger.withTag("MemberAccessRepository")
     private val json = Json { ignoreUnknownKeys = true }
     private val refreshGeneration = MutableStateFlow(0L)

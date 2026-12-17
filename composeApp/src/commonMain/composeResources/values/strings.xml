@@ -23,6 +23,8 @@
     <string name="engineering_references_player_body">libmpv has no Metal render API on iOS, so the renderer stays OpenGL ES; there is no fontconfig under libass, and the reference project\'s build log is read before any build flag is guessed.</string>
     <string name="engineering_references_review_title">The reference review</string>
     <string name="engineering_references_review_body">Every reference this project was given, what each was read for, and the ones deliberately not taken, with the reason for each.</string>
+    <string name="engineering_references_audit_title">The full audit</string>
+    <string name="engineering_references_audit_body">A whole-project inspection: the build was broken by two animation token declarations and was repaired, every Kotlin source and every test source compiles and links, and each check that was not run on a device is named as not run.</string>
     <string name="about_licenses_attributions_subtitle">Data sources, acknowledgements, and platform licenses</string>
     <string name="about_supporters_contributors_subtitle">Open recognition and project credits</string>
     <string name="action_back">Back</string>
@@ -2926,6 +2928,7 @@
     <string name="addons_config_replace">Save to this source</string>
     <string name="addons_directory_all_types">All types</string>
     <string name="addons_directory_count">%1$d add-ons</string>
+    <string name="addons_directory_updated">Updated %1$s · this list refreshes itself while it is open</string>
     <string name="addons_edit_link">Edit source link</string>
     <string name="addons_edit_link_title">Edit %1$s</string>
     <string name="addons_edit_link_subtitle">Change the source's name and its manifest link: search, quality and language tags live in the link. Saving keeps the source in its place instead of adding a second copy.</string>
@@ -2954,6 +2957,11 @@
     <string name="settings_homescreen_copy_sheet_title">Copy from</string>
     <string name="settings_homescreen_copy_done">Home screen setup copied</string>
     <string name="settings_homescreen_copy_empty">That profile has no saved setup yet</string>
+    <string name="addons_copy_sources_title">Copy source settings</string>
+    <string name="addons_copy_sources_description">Takes the order, the names and the catalog values from another profile. Sources only this profile has stay as they are, and no source is installed or removed.</string>
+    <string name="addons_copy_sources_sheet_title">Copy from</string>
+    <string name="addons_copy_sources_done">Source settings copied</string>
+    <string name="addons_copy_sources_empty">That profile has no saved source settings yet</string>
     <string name="plugins_repository_health_age_hours">Updated %1$d h ago</string>
     <string name="plugins_repository_health_age_days">Updated %1$d d ago</string>
     <string name="plugins_repository_health_never">Not refreshed yet</string>

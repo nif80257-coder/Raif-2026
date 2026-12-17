@@ -6,6 +6,7 @@ import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.auth.isCurrentSupabaseAccount
 import com.nuvio.app.core.auth.requireSupabaseAccountUserId
 import com.nuvio.app.core.network.SupabaseProvider
+import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.profiles.ProfileRepository
 import io.github.jan.supabase.postgrest.postgrest
@@ -65,6 +66,7 @@ object AddonRepository {
 
     private var initialized = false
     private var currentProfileId: Int = 1
+    private var liveSyncJob: Job? = null
     private val activeRefreshJobs = mutableMapOf<String, Job>()
     private var defaultAddonSeedJob: Job? = null
     private val pushJobsByProfile = mutableMapOf<Int, Job>()
@@ -137,6 +139,10 @@ object AddonRepository {
         log.d { "initialize() — local addon count: ${storedUrls.size}" }
         if (storedUrls.isEmpty()) {
             seedDefaultAddonsIfNeeded(currentProfileId)
+            // The loop must run even with nothing installed yet: the seeded sources appear in
+            // state only after their manifests arrive, and a loop started now is what keeps
+            // re-asking them once they exist.
+            startLiveSync()
             return
         }
         // Top up anything the first attempt could not fetch (a launch made while offline, say).
@@ -146,12 +152,14 @@ object AddonRepository {
         // something to draw before the first response arrives. Anything stale is re-fetched in
         // the background, staggered, instead of sixty sockets opening at once.
         val cachedByUrl = CachedManifestStore.load(currentProfileId)
+        val storedNames = AddonCustomNames.load(currentProfileId)
         val existingByUrl = _uiState.value.addons.associateBy(ManagedAddon::manifestUrl)
         _uiState.value = AddonsUiState(
             addons = storedUrls.map { manifestUrl ->
                 existingByUrl[manifestUrl].toRestoredAddon(
                     manifestUrl = manifestUrl,
                     cached = cachedByUrl[manifestUrl],
+                    userSetName = storedNames[manifestUrl],
                     enabled = enabledByUrl[manifestUrl],
                 )
             },
@@ -177,6 +185,52 @@ object AddonRepository {
         // Paused sources are skipped above; this is the once-a-day way back for a host that
         // recovered, without making every launch pay for it.
         scope.launch { recheckPausedSources(currentProfileId) }
+        startLiveSync()
+    }
+
+    /**
+     * Re-fetches every enabled manifest on a short cadence while the app runs, so an edit on a
+     * source (a new catalog, a renamed source, a changed link) lands here without a relaunch.
+     * Each refresh replaces the manifest in state, which is what the home, search and add-ons
+     * screens already rebuild their shelves from.
+     */
+    private fun startLiveSync() {
+        liveSyncJob?.cancel()
+        val profileId = currentProfileId
+        liveSyncJob = scope.launch {
+            while (true) {
+                delay(ManifestLiveSyncIntervalMs)
+                if (currentProfileId != profileId) return@launch
+                syncManifestsIfDue(profileId)
+            }
+        }
+    }
+
+    /**
+     * One live-sync pass: refreshes every enabled, non-paused manifest and records the pass time.
+     * Out of sync runs it fires on a foreground return once the interval has passed, which is the
+     * moment a viewer who left the app open overnight still sees the source's edits.
+     */
+    fun syncManifestsIfDue(profileId: Int = currentProfileId) {
+        if (!initialized || profileId != currentProfileId) return
+        val enabled = _uiState.value.addons.filter { it.enabled }
+        val nowMs = EpisodeReleaseDatePlatform.nowEpochMs()
+        val lastSyncAtMs = AddonStorage.loadStartupCache(profileId, ADDON_LIVE_SYNC_CACHE)
+            ?.toLongOrNull() ?: 0L
+        if (!shouldLiveSyncAddons(nowMs, lastSyncAtMs, enabled.size)) return
+        AddonStorage.saveStartupCache(profileId, ADDON_LIVE_SYNC_CACHE, nowMs.toString())
+        val paused = AddonFailureMemory.pausedManifestUrls()
+        enabled
+            .distinctBy { it.manifestUrl }
+            .filterNot { it.manifestUrl in paused }
+            .forEachIndexed { index, addon ->
+                refreshAddon(
+                    manifestUrl = addon.manifestUrl,
+                    forceRefresh = true,
+                    staggerIndex = index,
+                    showProgress = addon.manifest == null,
+                )
+            }
     }
 
     /**
@@ -201,6 +255,8 @@ object AddonRepository {
         val effectiveProfileId = resolveEffectiveProfileId(profileId)
         if (effectiveProfileId == currentProfileId && initialized) return
         cancelActiveRefreshes()
+        liveSyncJob?.cancel()
+        liveSyncJob = null
         currentProfileId = effectiveProfileId
         initialized = false
         _uiState.value = AddonsUiState()
@@ -208,6 +264,8 @@ object AddonRepository {
 
     fun clearLocalState() {
         cancelActiveRefreshes()
+        liveSyncJob?.cancel()
+        liveSyncJob = null
         pushJobsByProfile.values.forEach(Job::cancel)
         pushJobsByProfile.clear()
         currentProfileId = 1
@@ -571,6 +629,59 @@ object AddonRepository {
         pushToServer()
     }
 
+    /**
+     * Copies the source settings of [sourceProfileId] onto the active profile: the order of the
+     * sources both profiles have, the names the viewer gave them, and the catalog values chosen
+     * on those sources.
+     *
+     * A source only the active profile has keeps its place at the end, its name and its values,
+     * and no source is installed or removed, so a copy never changes which sources answer. The
+     * enabled switch belongs to the profile it is in and is not copied either. A profile that
+     * never opened its sources holds no list, so nothing is written and false comes back, which
+     * lets the caller say so instead of pretending it copied.
+     */
+    fun copyPreferencesFromProfile(sourceProfileId: Int): Boolean {
+        if (isUsingPrimaryAddonsFromSecondaryProfile()) return false
+        if (!initialized) initialize()
+        val sourceStorageProfileId = addonStorageProfileId(sourceProfileId)
+        if (sourceStorageProfileId == currentProfileId) return false
+
+        val activeAddons = _uiState.value.addons
+        if (activeAddons.isEmpty()) return false
+
+        val sourceOrder = dedupeManifestUrls(AddonStorage.loadInstalledAddonUrls(sourceStorageProfileId))
+        val sourceNames = AddonCustomNames.load(sourceStorageProfileId)
+        val activeUrls = activeAddons.mapTo(mutableSetOf(), ManagedAddon::manifestUrl)
+        val sharedManifestUrls = sourceOrder.filterTo(mutableSetOf()) { url -> url in activeUrls }
+        val copiedAddons = copiedSourceSettings(
+            active = activeAddons,
+            sourceOrder = sourceOrder,
+            sourceNames = sourceNames,
+        )
+        if (sharedManifestUrls.isEmpty() && copiedAddons == activeAddons) return false
+
+        val settingsChanged = copiedAddons != activeAddons
+        if (settingsChanged) {
+            _uiState.update { current -> current.copy(addons = copiedAddons) }
+        }
+        val catalogValuesChanged = AddonCatalogExtraValues.copyValuesFromProfile(
+            sourceProfileId = sourceStorageProfileId,
+            targetProfileId = currentProfileId,
+            manifestUrls = sharedManifestUrls,
+        )
+        if (settingsChanged) {
+            persist()
+            queueAddonChanges(
+                changedManifestUrls = copiedAddons.mapTo(mutableSetOf(), ManagedAddon::manifestUrl),
+            )
+            pushToServer()
+        }
+        log.i {
+            "copyPreferencesFromProfile() — order/names=$settingsChanged, catalog values=$catalogValuesChanged"
+        }
+        return settingsChanged || catalogValuesChanged
+    }
+
     fun refreshAll() {
         _uiState.value.addons.filter { it.enabled }.distinctBy { it.manifestUrl }.forEach { addon ->
             refreshAddon(
@@ -613,6 +724,10 @@ object AddonRepository {
                         payload = payload,
                     )
                     manifest
+                }.onFailure { error ->
+                    // A profile switch cancels this refresh: that is not a manifest that
+                    // failed to load, so it never becomes the error under a source.
+                    if (error is CancellationException) throw error
                 }
 
                 _uiState.update { current ->
@@ -633,9 +748,17 @@ object AddonRepository {
                                         log.w { "refreshAddon() — the manifest did not load" }
                                         addon.copy(
                                             isRefreshing = false,
-                                            // Never the exception's own text: that is how a raw
-                                            // NSError dump ended up as the line under a source.
-                                            errorMessage = getString(Res.string.addon_source_unreachable),
+                                            // A silent revalidation that fails keeps the manifest
+                                            // already on screen and drops any error it carried:
+                                            // the source is still there, only this ask failed.
+                                            // Only a first load has nothing to draw but the error.
+                                            errorMessage = if (addon.manifest == null) {
+                                                // Never the exception's own text: that is how a raw
+                                                // NSError dump ended up as the line under a source.
+                                                getString(Res.string.addon_source_unreachable)
+                                            } else {
+                                                null
+                                            },
                                         )
                                     },
                                 )
@@ -814,7 +937,8 @@ object AddonRepository {
                                 payload = payload,
                             )
                             parsed
-                        }.getOrNull() ?: return@async false
+                        }.onFailure { if (it is CancellationException) throw it }
+                            .getOrNull() ?: return@async false
                         if (currentProfileId != profileId) return@async false
 
                         _uiState.update { current ->
@@ -901,7 +1025,8 @@ object AddonRepository {
                             isRefreshing = false,
                             errorMessage = null,
                         )
-                    }.getOrNull()
+                    }.onFailure { if (it is CancellationException) throw it }
+                        .getOrNull()
                 }
             }.awaitAll()
         }.filterNotNull()
@@ -931,6 +1056,14 @@ object AddonRepository {
             currentProfileId,
             addons.associate { it.manifestUrl to it.enabled },
         )
+        AddonCustomNames.save(
+            profileId = currentProfileId,
+            names = addons.mapNotNull { addon ->
+                val name = addon.userSetName?.trim()
+                    ?.takeIf { it.isNotEmpty() && it != addon.manifest?.name }
+                name?.let { addon.manifestUrl to it }
+            }.toMap(),
+        )
     }
 
     private fun loadLocalEnabledStates(): Map<String, Boolean> =
@@ -945,6 +1078,16 @@ object AddonRepository {
     private fun resolveEffectiveProfileId(profileId: Int): Int {
         val active = ProfileRepository.state.value.activeProfile
         return if (active != null && active.profileIndex != 1 && active.usesPrimaryAddons) 1 else profileId
+    }
+
+    /**
+     * The profile whose stored source list belongs to [profileId]: a profile that shares the
+     * primary profile's add-ons has no list of its own, so its settings live on profile 1.
+     */
+    private fun addonStorageProfileId(profileId: Int): Int {
+        val profile = ProfileRepository.state.value.profiles.firstOrNull { it.profileIndex == profileId }
+            ?: return profileId
+        return if (profile.profileIndex != 1 && profile.usesPrimaryAddons) 1 else profileId
     }
 
     private fun isUsingPrimaryAddonsFromSecondaryProfile(): Boolean {

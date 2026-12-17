@@ -1,6 +1,7 @@
 package com.nuvio.app.features.streams
 
 import com.nuvio.app.features.addons.fetchAddonResponseText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -127,7 +128,11 @@ internal suspend fun List<StreamItem>.expandingPlaylistLinks(): List<StreamItem>
 private suspend fun StreamItem.expandPlaylistLink(): List<StreamItem> {
     val link = url?.takeIf { it.looksLikeM3uListUrl() } ?: return listOf(this)
     val payload = withTimeoutOrNull(PLAYLIST_FETCH_TIMEOUT_MS) {
-        runCatching { fetchAddonResponseText(url = link, forceRefresh = false) }.getOrNull()
+        // Leaving the stream list cancels this fetch: that is not a playlist that failed to
+        // answer, and the caller must not be handed the original link as if it had.
+        runCatching { fetchAddonResponseText(url = link, forceRefresh = false) }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrNull()
     } ?: return listOf(this)
     val entries = parseM3uPlaylist(payload).take(MAX_PLAYLIST_ENTRIES)
     if (entries.isEmpty()) return listOf(this)

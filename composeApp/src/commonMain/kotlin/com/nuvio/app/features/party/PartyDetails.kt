@@ -1,5 +1,8 @@
 package com.nuvio.app.features.party
 
+import com.nuvio.app.core.ui.LocalReduceMotion
+import com.nuvio.app.core.ui.LocalScreenActive
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -52,9 +55,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -66,6 +67,7 @@ import com.nuvio.app.core.ui.DialogSurface
 import com.nuvio.app.core.ui.NuvioIconActionButton
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.rememberClipboardCopier
 import com.nuvio.app.features.player.formatPlaybackTime
 import com.nuvio.app.features.settings.SettingsSwitchRow
 import kotlinx.coroutines.delay
@@ -105,7 +107,7 @@ internal fun PartyOverview(
     selfBehindMs: Long? = null,
 ) {
     val haptic = LocalHapticFeedback.current
-    val clipboard = LocalClipboardManager.current
+    val clipboardCopier = rememberClipboardCopier()
     val invite = stringResource(Res.string.party_invite_message, formatPartyCode(party.code), partyInviteLink(party.code))
     val copiedLabel = stringResource(Res.string.party_invite_copied)
     val copiedLinkLabel = stringResource(Res.string.party_link_copied)
@@ -118,16 +120,22 @@ internal fun PartyOverview(
         }
     }
     val copyInvite = {
-        clipboard.setText(AnnotatedString(invite))
-        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-        copied = true
-        NuvioToastController.show(copiedLabel)
+        clipboardCopier.copy(invite) { written ->
+            if (written) {
+                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                copied = true
+                NuvioToastController.show(copiedLabel)
+            }
+        }
     }
     val link = partyInviteLink(party.code)
     val copyLink = {
-        clipboard.setText(AnnotatedString(link))
-        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-        NuvioToastController.show(copiedLinkLabel)
+        clipboardCopier.copy(link) { written ->
+            if (written) {
+                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                NuvioToastController.show(copiedLinkLabel)
+            }
+        }
     }
     val shareInvite = {
         haptic.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -440,12 +448,22 @@ private fun SeatDots(filled: Int, total: Int) {
 @Composable
 private fun PulsingDot() {
     val tokens = MaterialTheme.nuvio
-    val transition = rememberInfiniteTransition()
-    val alpha by transition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.25f,
-        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
-    )
+    // A live dot that breathes is texture: with Reduce Motion on, or on a screen that is not in
+    // front, the dot holds at full strength instead of looping.
+    val alpha = if (LocalScreenActive.current && !LocalReduceMotion.current) {
+        val transition = rememberInfiniteTransition(label = "pulsingDot")
+        val breathing by transition.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.25f,
+            animationSpec = infiniteRepeatable(
+                tween(com.nuvio.app.core.ui.NuvioTokens.Motion.pulse),
+                RepeatMode.Reverse,
+            ),
+        )
+        breathing
+    } else {
+        1f
+    }
     Box(
         modifier = Modifier
             .size(8.dp)

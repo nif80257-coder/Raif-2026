@@ -4,6 +4,7 @@ import com.nuvio.app.features.addons.AddonFailureMemory
 import com.nuvio.app.features.addons.ManagedAddon
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.enabledAddons
+import com.nuvio.app.core.concurrent.runCatchingCancellable
 import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.catalog.fetchCatalogPage
 import com.nuvio.app.core.poster.CustomPosterUrlRepository
@@ -25,6 +26,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,7 +37,7 @@ import kotlin.math.absoluteValue
 import kotlin.random.Random
 
 object HomeRepository {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = com.nuvio.app.core.concurrent.appScope(Dispatchers.Default)
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
@@ -112,29 +114,55 @@ object HomeRepository {
 
             prioritizedRequests.chunked(HOME_CATALOG_FETCH_BATCH_SIZE).forEach { batch ->
                 if (activeRequestKey != requestKey) return@launch
-                val results = batch.map { request ->
-                    async {
-                        request to runCatching {
+                val completions = Channel<Triple<HomeCatalogDefinition, HomeCatalogSection?, String?>>(
+                    capacity = batch.size,
+                )
+                batch.forEach { request ->
+                    launch {
+                        // A profile switch cancels this job: the cancellation is not a shelf that
+                        // failed to load, so it is passed on instead of publishing its message.
+                        val outcome = runCatchingCancellable {
                             withTimeoutOrNull(HOME_SHELF_TIMEOUT_MS) {
                                 request.toSection(forceRefresh = force)
                             } ?: throw HomeShelfTimeoutException()
                         }
+                        completions.trySend(
+                            Triple(
+                                request,
+                                outcome.getOrNull(),
+                                outcome.exceptionOrNull()?.message,
+                            ),
+                        )
                     }
-                }.awaitAll()
+                }
+                // The first shelf of the batch that answers is published at once: the home screen
+                // no longer waits for the slowest shelf of the batch (up to the shelf timeout)
+                // before it shows anything. The sections are ordered by their definitions when the
+                // state is published, so answering out of order does not reorder them.
+                var publishedInBatch = false
+                repeat(batch.size) {
+                    val (request, section, errorMessage) = completions.receive()
+                    if (activeRequestKey != requestKey) return@launch
+
+                    if (section != null) {
+                        loadedSections[request.cacheKey] = section
+                        cachedSections = loadedSections.toMap()
+                        if (!publishedInBatch) {
+                            publishedInBatch = true
+                            publishCurrentState(
+                                isLoading = true,
+                                requestKey = requestKey,
+                            )
+                        }
+                    }
+                    if (firstErrorMessage == null) {
+                        firstErrorMessage = errorMessage
+                    }
+                }
+                completions.close()
 
                 if (activeRequestKey != requestKey) return@launch
 
-                results.mapNotNull { (request, result) ->
-                    result.getOrNull()?.let { section -> request.cacheKey to section }
-                }.forEach { (cacheKey, section) ->
-                    loadedSections[cacheKey] = section
-                }
-                if (firstErrorMessage == null) {
-                    firstErrorMessage = results.firstNotNullOfOrNull { (_, result) ->
-                        result.exceptionOrNull()?.message
-                    }
-                }
-                cachedSections = loadedSections.toMap()
                 lastErrorMessage = firstErrorMessage
                 if (batchIndex == 0 || (batchIndex + 1) % HOME_CATALOG_PUBLISH_INTERVAL == 0) {
                     publishCurrentState(
@@ -360,7 +388,7 @@ object HomeRepository {
             val sources = collectionHeroSources(collections)
             val sourceResults = sources.map { source ->
                 async {
-                    runCatching {
+                    runCatchingCancellable {
                         withTimeoutOrNull(HOME_SHELF_TIMEOUT_MS) {
                             source.resolveCollectionHeroItems(
                                 addons = addons,

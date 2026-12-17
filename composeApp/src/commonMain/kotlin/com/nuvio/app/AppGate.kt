@@ -104,15 +104,15 @@ internal fun AppGate(
 
     LaunchedEffect(Unit) {
         if (!ownsAppRuntime) return@LaunchedEffect
-        recordLaunchStep("auth", runCatching { AuthRepository.initialize() }.exceptionOrNull())
+        recordLaunchStep("auth", com.nuvio.app.core.concurrent.runCatchingCancellable { AuthRepository.initialize() }.exceptionOrNull())
     }
 
     LaunchedEffect(Unit) {
         if (!ownsAppRuntime) return@LaunchedEffect
-        recordLaunchStep("network", runCatching { NetworkStatusRepository.ensureStarted() }.exceptionOrNull())
-        recordLaunchStep("member", runCatching { MemberAccessRepository.ensureStarted() }.exceptionOrNull())
-        recordLaunchStep("profiles", runCatching { ProfileRepository.loadCachedProfiles() }.exceptionOrNull())
-        recordLaunchStep("avatars", runCatching { AvatarRepository.fetchAvatars() }.exceptionOrNull())
+        recordLaunchStep("network", com.nuvio.app.core.concurrent.runCatchingCancellable { NetworkStatusRepository.ensureStarted() }.exceptionOrNull())
+        recordLaunchStep("member", com.nuvio.app.core.concurrent.runCatchingCancellable { MemberAccessRepository.ensureStarted() }.exceptionOrNull())
+        recordLaunchStep("profiles", com.nuvio.app.core.concurrent.runCatchingCancellable { ProfileRepository.loadCachedProfiles() }.exceptionOrNull())
+        recordLaunchStep("avatars", com.nuvio.app.core.concurrent.runCatchingCancellable { AvatarRepository.fetchAvatars() }.exceptionOrNull())
     }
 
     val authState by AuthRepository.state.collectAsStateWithLifecycle()
@@ -127,7 +127,7 @@ internal fun AppGate(
         if (!ownsAppRuntime) return@LaunchedEffect
         recordLaunchStep(
             "device session",
-            runCatching { DeviceSessionRegistration.registerIfAuthenticated(force = true) }.exceptionOrNull(),
+            com.nuvio.app.core.concurrent.runCatchingCancellable { DeviceSessionRegistration.registerIfAuthenticated(force = true) }.exceptionOrNull(),
         )
     }
 
@@ -143,11 +143,18 @@ internal fun AppGate(
         val avatarItem = activeProfile?.avatarId?.let { avatarId ->
             profileAvatars.find { it.id == avatarId }
         }
-        NativeTabBridge.publishProfileTabIcon(
-            name = activeProfile?.name,
-            avatarColorHex = activeProfile?.avatarColorHex,
-            avatarImageUrl = activeProfile?.let { profileAvatarImageUrl(it, avatarItem) },
-            avatarBackgroundColorHex = avatarItem?.bgColor,
+        // A platform tab icon is decoration: a bridge that cannot take it must not take the launch
+        // with it, so the failure is recorded and the gate draws without the icon.
+        recordLaunchStep(
+            "profile tab icon",
+            com.nuvio.app.core.concurrent.runCatchingCancellable {
+                NativeTabBridge.publishProfileTabIcon(
+                    name = activeProfile?.name,
+                    avatarColorHex = activeProfile?.avatarColorHex,
+                    avatarImageUrl = activeProfile?.let { profileAvatarImageUrl(it, avatarItem) },
+                    avatarBackgroundColorHex = avatarItem?.bgColor,
+                )
+            }.exceptionOrNull(),
         )
     }
 
@@ -228,7 +235,12 @@ internal fun AppGate(
             skipProfileSelectionEnterAnimation = true
             appGateController.beginContentReload()
             ProfileRepository.selectProfile(profile.profileIndex)
-            SyncManager.pullAllForProfile(profile.profileIndex)
+            // The pull is the first thing a profile does, and it must not be the thing that ends the
+            // launch: a failed sync is a library that catches up later, not a closing app.
+            recordLaunchStep(
+                "profile sync",
+                com.nuvio.app.core.concurrent.runCatchingCancellable { SyncManager.pullAllForProfile(profile.profileIndex) }.exceptionOrNull(),
+            )
             gateScreen = AppGateScreen.Main.name
             onActivate?.invoke(AppScreenTab.Home)
         }
@@ -277,7 +289,7 @@ internal fun AppGate(
             // the launch: a failed sync is a library that catches up later, not a closing app.
             recordLaunchStep(
                 "profile sync",
-                runCatching { SyncManager.pullAllForProfile(profile.profileIndex) }.exceptionOrNull(),
+                com.nuvio.app.core.concurrent.runCatchingCancellable { SyncManager.pullAllForProfile(profile.profileIndex) }.exceptionOrNull(),
             )
         }
     }
@@ -350,7 +362,9 @@ internal fun AppGate(
             }
             is AuthState.Authenticated -> {
                 val authenticatedState = authState as AuthState.Authenticated
-                ProfileRepository.ensureLoaded(authenticatedState.userId)
+                // A profile store that cannot be read leaves the gate at its defaults instead of
+                // ending the launch: this is the first work the access code starts.
+                recordLaunchStep("profiles load", com.nuvio.app.core.concurrent.runCatchingCancellable { ProfileRepository.ensureLoaded(authenticatedState.userId) }.exceptionOrNull())
                 if (gateScreen == AppGateScreen.Loading.name || gateScreen == AppGateScreen.Auth.name) {
                     enterProfileGate(ProfileRepository.state.value.profiles, syncOnEnter = true)
                 }
@@ -360,8 +374,8 @@ internal fun AppGate(
 
     LaunchedEffect((authState as? AuthState.Authenticated)?.userId) {
         val authenticatedState = authState as? AuthState.Authenticated ?: return@LaunchedEffect
-        ProfileRepository.ensureLoaded(authenticatedState.userId)
-        ProfileRepository.pullProfiles()
+        recordLaunchStep("profiles load", com.nuvio.app.core.concurrent.runCatchingCancellable { ProfileRepository.ensureLoaded(authenticatedState.userId) }.exceptionOrNull())
+        recordLaunchStep("profiles pull", com.nuvio.app.core.concurrent.runCatchingCancellable { ProfileRepository.pullProfiles() }.exceptionOrNull())
     }
 
     LaunchedEffect(
@@ -482,6 +496,9 @@ internal fun AppGate(
                     )
                 }
                 AppGateScreen.Main.name -> {
+                    // Runs while this screen is composed and before the content below is: a trail
+                    // that stops right here names the main screen, not a store switching behind it.
+                    remember { LaunchDiagnostics.recordStage("main content") }
                     if (renderMainContent) {
                         MainAppContent(
                             initialTab = initialTab,

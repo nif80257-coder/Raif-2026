@@ -41,12 +41,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.rememberClipboardCopier
 import com.nuvio.app.features.debrid.DEBRID_PREPARE_INSTANT_PLAYBACK_DEFAULT_LIMIT
 import com.nuvio.app.features.debrid.DebridCredentialValidator
 import com.nuvio.app.features.debrid.DebridDeviceAuthorization
@@ -1308,7 +1307,7 @@ private fun DebridDeviceAuthDialog(
     onDismiss: () -> Unit,
 ) {
     val uriHandler = LocalUriHandler.current
-    val clipboardManager = LocalClipboardManager.current
+    val clipboardCopier = rememberClipboardCopier()
     val isConnected = currentValue.isNotBlank()
     var restartNonce by rememberSaveable(provider.id) { mutableStateOf(0) }
     var session by remember(provider.id, restartNonce, isConnected) { mutableStateOf<DebridDeviceAuthorization?>(null) }
@@ -1459,8 +1458,9 @@ private fun DebridDeviceAuthDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable {
-                            clipboardManager.setText(AnnotatedString(activeSession.userCode))
-                            statusMessage = codeCopiedMessage
+                            clipboardCopier.copy(activeSession.userCode) { written ->
+                                if (written) statusMessage = codeCopiedMessage
+                            }
                         },
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
@@ -1609,6 +1609,10 @@ private fun DebridApiKeyDialog(
             validationMessage = null
             val valid = normalizedDraft.isNotBlank() && runCatching {
                 DebridCredentialValidator.validateProvider(providerId, normalizedDraft)
+            }.onFailure { error ->
+                // Leaving the dialog cancels this check: a cancellation is not a key that failed
+                // validation, so it is passed on instead of reporting the key invalid.
+                if (error is CancellationException) throw error
             }.getOrDefault(false)
             if (valid) {
                 onSave(normalizedDraft)

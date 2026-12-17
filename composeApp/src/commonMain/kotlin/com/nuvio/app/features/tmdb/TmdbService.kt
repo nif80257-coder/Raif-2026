@@ -3,6 +3,7 @@ package com.nuvio.app.features.tmdb
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.concurrent.runCatchingCancellable
 import com.nuvio.app.features.addons.httpGetText
+import io.ktor.http.encodeURLParameter
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
@@ -11,10 +12,64 @@ import kotlinx.serialization.json.Json
 
 object TmdbService {
     private val log = Logger.withTag("TmdbService")
+    private const val MAX_ORIGINAL_TITLE_CACHE = 64
     private val json = Json { ignoreUnknownKeys = true }
     private val imdbToTmdbCache = linkedMapOf<String, String>()
     private val tmdbToImdbCache = linkedMapOf<String, String>()
+    private val originalTitleCache = linkedMapOf<String, String>()
     private val cacheMutex = Mutex()
+
+    /**
+     * The English title a query written in another script stands for.
+     *
+     * TMDB indexes Arabic titles, so this is what turns "الكثيب" into "Dune" for a catalogue that
+     * only answers English. The best-reviewed match of the requested media type wins, its English title
+     * is returned — never the query itself, which would make the caller re-run the same request — and
+     * an empty string is remembered when nothing matches so one miss is not asked for every source.
+     */
+    suspend fun searchOriginalTitle(query: String, mediaType: String? = null): String? {
+        val normalizedQuery = query.trim()
+        if (normalizedQuery.isBlank()) return null
+        val apiKey = TmdbSettingsRepository.effectiveApiKey()
+        val normalizedType = mediaType?.let { normalizeMediaType(it) }
+        val cacheKey = "${normalizedQuery.lowercase()}:${normalizedType.orEmpty()}"
+        cacheMutex.withLock {
+            if (originalTitleCache.containsKey(cacheKey)) {
+                return originalTitleCache[cacheKey]?.takeIf(String::isNotBlank)
+            }
+        }
+
+        val body = fetch<TmdbSearchResponse>(
+            endpoint = "search/multi",
+            apiKey = apiKey,
+            query = mapOf(
+                "query" to normalizedQuery,
+                "language" to "en-US",
+                "include_adult" to "false",
+                "page" to "1",
+            ),
+        )
+        val best = body?.results.orEmpty()
+            .filter { result -> result.mediaType == "movie" || result.mediaType == "tv" }
+            .filter { result -> normalizedType == null || result.mediaType == normalizedType }
+            .filter { result ->
+                !result.originalTitle.isNullOrBlank() || !result.originalName.isNullOrBlank()
+            }
+            .maxByOrNull { result -> result.popularity ?: 0.0 }
+
+        val englishTitle = when (best?.mediaType) {
+            "movie" -> best?.originalTitle ?: best?.title
+            else -> best?.originalName ?: best?.name
+        }
+            ?.trim()
+            ?.takeIf { title -> title.isNotBlank() && !title.equals(normalizedQuery, ignoreCase = true) }
+
+        cacheMutex.withLock {
+            if (originalTitleCache.size >= MAX_ORIGINAL_TITLE_CACHE) originalTitleCache.clear()
+            originalTitleCache[cacheKey] = englishTitle.orEmpty()
+        }
+        return englishTitle
+    }
 
     suspend fun ensureTmdbId(videoId: String, mediaType: String, fallbackImdbId: String? = null): String? {
         val apiKey = TmdbSettingsRepository.effectiveApiKey()
@@ -119,6 +174,11 @@ object TmdbService {
         }
 }
 
+/**
+ * Every parameter value is percent-encoded, because a search is typed text: a title in Arabic, in Cyrillic
+ * or with a space in it is bytes a URL cannot carry as they are, and an add-on endpoint answered the
+ * unencoded ones with an invalid-URL error instead of a result.
+ */
 internal fun buildTmdbUrl(
     endpoint: String,
     apiKey: String,
@@ -135,7 +195,11 @@ internal fun buildTmdbUrl(
         append(endpoint.removePrefix("/"))
         if (params.isNotEmpty()) {
             append("?")
-            append(params.entries.joinToString("&") { (key, value) -> "$key=$value" })
+            append(
+                params.entries.joinToString("&") { (key, value) ->
+                    "${key.encodeURLParameter()}=${value.encodeURLParameter()}"
+                },
+            )
         }
     }
 }
@@ -154,4 +218,20 @@ private data class TmdbExternalResult(
 @Serializable
 private data class TmdbExternalIdsResponse(
     @SerialName("imdb_id") val imdbId: String? = null,
+)
+
+@Serializable
+private data class TmdbSearchResponse(
+    val results: List<TmdbSearchResult> = emptyList(),
+)
+
+@Serializable
+private data class TmdbSearchResult(
+    val id: Int = 0,
+    @SerialName("media_type") val mediaType: String? = null,
+    val title: String? = null,
+    val name: String? = null,
+    @SerialName("original_title") val originalTitle: String? = null,
+    @SerialName("original_name") val originalName: String? = null,
+    val popularity: Double? = null,
 )

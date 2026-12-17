@@ -68,7 +68,7 @@ import kotlinx.serialization.json.jsonObject
 private const val PUSH_DEBOUNCE_MS = 1500L
 
 object ProfileSettingsSync {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = com.nuvio.app.core.concurrent.appScope(Dispatchers.Default)
     private val log = Logger.withTag("ProfileSettingsSync")
     private val syncMutex = Mutex()
     private val json = Json {

@@ -99,6 +99,16 @@ object NuvioTokens {
         const val visible = 1f
     }
 
+    /**
+     * The durations and curves every animation reads. A literal `tween(220)` in a view is a rung
+     * missing from this table: name the role here first, then use it there — that is what lets the
+     * whole app change its rhythm in one place, and what makes the Reduce Motion branch auditable.
+     *
+     * Two naming sets live here on purpose and mean the same thing: the `…Millis` names are read by
+     * the theme's `NuvioMotionTokens` and by the screens that already used them, and the short names
+     * are the roles a new animation is written against. `standard` is a curve, not a duration, so the
+     * 220 ms role is `reveal` — one name per meaning, and no second declaration to shadow it.
+     */
     object Motion {
         const val instantMillis = 0
         const val fastMillis = 150
@@ -108,10 +118,61 @@ object NuvioTokens {
         const val slowMillis = 400
         const val cinematicMillis = 700
 
+        /** A blinking caret. */
+        const val caretMillis = 520
+
+        /** A presence ring expanding and fading. */
+        const val rippleMillis = 1100
+
+        /** A highlight travelling across an icon. */
+        const val driftMillis = 1600
+
+        /** An overlay breathing while the first frame is prepared. */
+        const val breathMillis = 2000
+
+        /** Texture at rest: a skeleton sweep, a beam, a drifting wash. */
+        const val ambientMillis = 2400
+
         val standard: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
         val emphasized: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
         val decelerate: Easing = CubicBezierEasing(0f, 0f, 0f, 1f)
         val accelerate: Easing = CubicBezierEasing(0.3f, 0f, 1f, 1f)
+        val easeOut: Easing = CubicBezierEasing(0.33f, 1f, 0.68f, 1f)
+        val easeIn: Easing = CubicBezierEasing(0.32f, 0f, 0.67f, 0f)
+        val easeInOut: Easing = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
+
+        /** A colour or alpha flip under the finger. */
+        const val instant = 80
+
+        /** Press, chip, checkbox, like. */
+        const val quick = 140
+
+        /** A reveal, an expand, a tab indicator. */
+        const val reveal = 220
+
+        /** A sheet, a dialog, a panel. */
+        const val sheet = 320
+
+        /** A full-screen page change; the poster transition keeps its own 550 ms table. */
+        const val page = 520
+
+        /** A blinking caret. */
+        const val caret = 520
+
+        /** A live dot breathing. */
+        const val pulse = 700
+
+        /** A presence ring expanding and fading. */
+        const val ripple = 1100
+
+        /** A highlight travelling across an icon. */
+        const val drift = 1600
+
+        /** An overlay breathing while it waits for the first frame. */
+        const val breath = 2000
+
+        /** Texture at rest: a skeleton sweep, a beam, a drifting wash. */
+        const val ambient = 2400
     }
 
     object Icon {

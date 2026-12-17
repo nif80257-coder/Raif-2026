@@ -159,11 +159,39 @@ data class P2pStreamRequest(
 
 internal fun canonicalP2pInfoHash(infoHash: String): String {
     val canonical = infoHash.trim().lowercase()
+    if (canonical.length == 32 && canonical.all { it in 'a'..'z' || it in '2'..'7' }) {
+        return canonical.decodeBase32InfoHash()
+    }
     require((canonical.length == 40 || canonical.length == 64) &&
         canonical.all { it in '0'..'9' || it in 'a'..'f' }) {
-        "Torrent info hash must be 40 or 64 hexadecimal characters"
+        "Torrent info hash must be 40 or 64 hexadecimal characters, or 32 base32 characters"
     }
     return canonical
+}
+
+private fun String.decodeBase32InfoHash(): String {
+    val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+    val hexDigits = "0123456789abcdef"
+    val result = StringBuilder(40)
+    var buffer = 0
+    var bitCount = 0
+
+    for (character in uppercase()) {
+        val value = alphabet.indexOf(character)
+        require(value >= 0) { "Torrent info hash contains an invalid base32 character" }
+        buffer = (buffer shl 5) or value
+        bitCount += 5
+        while (bitCount >= 8) {
+            bitCount -= 8
+            val byte = (buffer shr bitCount) and 0xff
+            result.append(hexDigits[byte ushr 4])
+            result.append(hexDigits[byte and 0x0f])
+        }
+        buffer = buffer and ((1 shl bitCount) - 1)
+    }
+
+    check(result.length == 40 && bitCount == 0) { "Invalid base32 torrent info hash length" }
+    return result.toString()
 }
 
 internal fun buildP2pMagnetUri(infoHash: String, trackers: List<String>): String {
@@ -173,9 +201,11 @@ internal fun buildP2pMagnetUri(infoHash: String, trackers: List<String>): String
     } else {
         "urn:btmh:1220$canonicalHash"
     }
-    val trackerParameters = trackers.filter(String::isNotBlank).distinct().joinToString("") { tracker ->
-        "&tr=${tracker.encodeP2pQueryValue()}"
-    }
+    val trackerParameters = trackers
+        .map(String::trim)
+        .filter(::isSafeTorrentTrackerUrl)
+        .distinctBy { it.lowercase() }
+        .joinToString("") { tracker -> "&tr=${tracker.encodeP2pQueryValue()}" }
     return "magnet:?xt=$topic$trackerParameters"
 }
 

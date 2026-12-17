@@ -120,6 +120,45 @@ object AddonCatalogExtraValues {
         AddonStorage.saveStartupCache(profileId, CACHE_NAME, encode(next))
     }
 
+    /**
+     * Takes the saved values of [manifestUrls] from [sourceProfileId] onto [targetProfileId].
+     *
+     * Only the sources named in [manifestUrls] are replaced — the ones both profiles have
+     * installed — so an add-on only the target profile has keeps its own values. True when
+     * something was written, so the caller can tell a copy that changed nothing from one that did.
+     */
+    fun copyValuesFromProfile(
+        sourceProfileId: Int,
+        targetProfileId: Int,
+        manifestUrls: Collection<String>,
+    ): Boolean {
+        if (sourceProfileId == targetProfileId || manifestUrls.isEmpty()) return false
+        val sourceValues = values(sourceProfileId).value
+        val targetFlow = flowFor(targetProfileId)
+        val next = targetFlow.value.toMutableMap()
+        var changed = false
+        manifestUrls.forEach { manifestUrl ->
+            val keyPrefix = storageKey(manifestUrl, "", "", "")
+            val sourceEntries = sourceValues.filterKeys { key -> key.startsWith(keyPrefix) }
+            val targetKeys = next.keys.filter { key -> key.startsWith(keyPrefix) }
+            val targetEntries = targetKeys.associateWith { key -> next.getValue(key) }
+            if (targetEntries == sourceEntries) return@forEach
+            targetKeys.forEach(next::remove)
+            next.putAll(sourceEntries)
+            changed = true
+        }
+        if (!changed) return false
+        targetFlow.value = next
+        AddonStorage.saveStartupCache(targetProfileId, CACHE_NAME, encode(next))
+        return true
+    }
+
+    /** Forgets every saved value of [profileId], used when the profile's local data is cleared. */
+    fun clearProfile(profileId: Int) {
+        flowsByProfile.remove(profileId)
+        AddonStorage.saveStartupCache(profileId, CACHE_NAME, encode(emptyMap()))
+    }
+
     private fun loadPersisted(profileId: Int): Map<String, String> =
         AddonStorage.loadStartupCache(profileId, CACHE_NAME)
             ?.let(::decode)

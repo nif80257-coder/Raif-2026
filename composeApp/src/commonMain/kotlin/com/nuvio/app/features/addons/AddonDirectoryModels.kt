@@ -26,6 +26,10 @@ data class AddonDirectoryUiState(
     val isLoading: Boolean = false,
     val entries: List<AddonDirectoryEntry> = emptyList(),
     val errorMessage: String? = null,
+    /** When this listing was last fetched from its source, epoch ms; 0 until the first success. */
+    val fetchedAtMs: Long = 0L,
+    /** True while a silent revalidation runs behind the entries already on screen. */
+    val isRefreshing: Boolean = false,
 )
 
 /**

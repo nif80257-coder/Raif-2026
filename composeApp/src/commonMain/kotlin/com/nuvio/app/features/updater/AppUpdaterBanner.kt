@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.build.AppFeaturePolicy
+import com.nuvio.app.core.diagnostics.LAUNCH_QUIET_WINDOW_MS
 import com.nuvio.app.core.ui.AppTheme
 import com.nuvio.app.core.ui.DialogButton
 import com.nuvio.app.core.ui.DialogButtons
@@ -92,6 +93,9 @@ fun AppUpdaterHost(
     var showReleaseNotes by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(controller) {
+        // The release check is a request nobody is waiting for: it starts after the launch has drawn
+        // its first frame instead of taking a share of the radio while the home screen is still cold.
+        kotlinx.coroutines.delay(LAUNCH_QUIET_WINDOW_MS)
         controller.ensureAutoCheckStarted()
     }
     LaunchedEffect(state.update?.tag) {

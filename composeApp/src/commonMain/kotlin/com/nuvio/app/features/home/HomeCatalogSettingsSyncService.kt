@@ -10,6 +10,7 @@ import com.nuvio.app.features.profiles.ProfileRepository
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.rpc
 import kotlin.concurrent.Volatile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -126,6 +127,9 @@ object HomeCatalogSettingsSyncService {
             log.i { "pullFromServer — applied ${remotePayload.items.size} items from remote" }
             markInitialPullComplete(pullToken)
         }.onFailure { e ->
+            // A profile switch or the screen closing cancels this pull: that is not a sync
+            // that failed, so it is passed on instead of being logged as one.
+            if (e is CancellationException) throw e
             isSyncingFromRemote = false
             log.e(e) { "pullFromServer — FAILED" }
         }
@@ -161,6 +165,8 @@ object HomeCatalogSettingsSyncService {
             cachedSharedSettings = CachedSharedSettings(token = token, settingsJson = jsonElement)
             log.d { "pushToRemote — success" }
         }.onFailure { e ->
+            // A cancelled push is a newer one replacing it, not a push that failed.
+            if (e is CancellationException) throw e
             log.e(e) { "pushToRemote — FAILED" }
         }
     }
