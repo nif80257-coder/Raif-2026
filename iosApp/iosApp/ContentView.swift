@@ -67,7 +67,6 @@ final class RootComposeViewController: UIViewController {
     private let onTabBarControllerAvailable: ((UITabBarController) -> Void)?
     private var leadingConstraint: NSLayoutConstraint?
     private var trailingConstraint: NSLayoutConstraint?
-    private var isHalfOpen = false
     private var foldBoundsSize = CGSize.zero
 
     init(
@@ -112,18 +111,6 @@ final class RootComposeViewController: UIViewController {
         ])
         self.leadingConstraint = leadingConstraint
         self.trailingConstraint = trailingConstraint
-        if #available(iOS 27.1, *) {
-            registerForTraitChanges(UITraitCollection.systemTraitsAffectingVerticalBarEdge) {
-                (controller: RootComposeViewController, _: UITraitCollection) in
-                controller.updateVerticalBar()
-            }
-            if hinge != nil {
-                view.addInteraction(UIHingeInteraction { [weak self] _, update in
-                    self?.isHalfOpen = update.hinge?.status == .partiallyOpen
-                    self?.updateFold()
-                })
-            }
-        }
         contentController.didMove(toParent: self)
     }
 
@@ -140,14 +127,9 @@ final class RootComposeViewController: UIViewController {
     }
 
     private func updateFold() {
-        guard let hinge else { return }
-        guard #available(iOS 27.1, *), isHalfOpen,
-              let fold = view.reservedRegions(kind: .division).first(where: { $0.frame.width > $0.frame.height })
-        else {
-            hinge.clear()
-            return
-        }
-        hinge.update(top: Double(fold.frame.minY), bottom: Double(fold.frame.maxY))
+        // The fold and its reserved regions arrive with the iOS 27.1 SDK; until the build uses
+        // that SDK there is no fold to report, so the Compose layout keeps its whole area.
+        hinge?.clear()
     }
 
     private func updateVerticalBar() {
@@ -161,17 +143,9 @@ final class RootComposeViewController: UIViewController {
     }
 
     private var verticalBarInsets: NSDirectionalEdgeInsets {
-        guard #available(iOS 27.1, *) else { return .zero }
-        let insets = view.safeAreaInsets
-        let isRightToLeft = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
-        switch traitCollection.verticalBarEdge {
-        case .leading:
-            return NSDirectionalEdgeInsets(top: 0, leading: isRightToLeft ? insets.right : insets.left, bottom: 0, trailing: 0)
-        case .trailing:
-            return NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: isRightToLeft ? insets.left : insets.right)
-        default:
-            return .zero
-        }
+        // A vertical bar arrives with the iOS 27.1 SDK; until the build uses that SDK the bar is
+        // not there, so the Compose content keeps the whole width.
+        .zero
     }
 
     override var childForHomeIndicatorAutoHidden: UIViewController? {
@@ -1047,13 +1021,12 @@ private struct DetailDestinationView: View {
 }
 
 private extension View {
-    @ViewBuilder
+    /**
+     * The vertical bar's toolbar behavior arrives with the iOS 27.1 SDK; until the build uses
+     * that SDK the bar is not there, so there is nothing to disable.
+     */
     func verticalBarDisabled(_ disabled: Bool) -> some View {
-        if #available(iOS 27.1, *), disabled {
-            toolbarVerticalBehavior(.disabled)
-        } else {
-            self
-        }
+        self
     }
 }
 
