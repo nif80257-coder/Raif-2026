@@ -22,7 +22,7 @@ concurrency:
 jobs:
   build:
     name: Build unsigned full ${{ inputs.configuration }} IPA
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: ${{ inputs.configuration == 'Release' && 180 || 30 }}
     env:
       DEVELOPER_DIR: ${{ vars.XCODE_DEVELOPER_DIR || '/Applications/Xcode_26.6.app/Contents/Developer' }}
