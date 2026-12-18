@@ -251,12 +251,7 @@ internal fun String.isValidInfoHash(): Boolean =
     (length == 40 || length == 64) && all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' } ||
         length == 32 && all { character ->
             val normalized = character.lowercaseChar()
-            normalized in '2'..'7' ||
-                normalized in 'a'..'h' ||
-                normalized in 'j'..'k' ||
-                normalized in 'm'..'n' ||
-                normalized in 'p'..'t' ||
-                normalized in 'v'..'z'
+            normalized in '2'..'7' || normalized in 'a'..'z'
         }
 
 private fun String?.normalizedInfoHash(): String? =

@@ -343,7 +343,7 @@ class StreamParserTest {
     fun `parse accepts v2 hashes and rejects base32 characters outside its alphabet`() {
         val v2Hash = "ab".repeat(32)
         val streams = StreamParser.parse(
-            payload = """{"streams":[{"infoHash":"$v2Hash"},{"infoHash":"${"i".repeat(32)}"}]}""",
+            payload = """{"streams":[{"infoHash":"$v2Hash"},{"infoHash":"${"1".repeat(32)}"}]}""",
             addonName = "Addon",
             addonId = "addon.id",
         )
