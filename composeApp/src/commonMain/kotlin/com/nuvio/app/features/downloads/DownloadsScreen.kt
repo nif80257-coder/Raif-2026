@@ -19,12 +19,14 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,6 +46,7 @@ import com.nuvio.app.core.ui.NuvioScreenHeader
 import com.nuvio.app.core.ui.NuvioStatusModal
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.features.watched.WatchedRepository
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -59,16 +62,53 @@ fun DownloadsScreen(
         DownloadsRepository.ensureLoaded()
         DownloadsRepository.uiState
     }.collectAsStateWithLifecycle()
+    val wifiOnlyEnabled by remember {
+        DownloadsRepository.wifiOnlyEnabled
+    }.collectAsStateWithLifecycle()
+    val watchedUiState by remember {
+        WatchedRepository.ensureLoaded()
+        WatchedRepository.uiState
+    }.collectAsStateWithLifecycle()
+    val fullyWatchedSeriesKeys by remember {
+        WatchedRepository.fullyWatchedSeriesKeys
+    }.collectAsStateWithLifecycle()
     LaunchedEffect(uiState.completedItems.size) {
         DownloadsRepository.markCompletedSeen()
     }
 
     var selectedShowId by rememberSaveable(initialShowId) { mutableStateOf(initialShowId) }
     var downloadPendingDeletionId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showCleanupSheet by rememberSaveable { mutableStateOf(false) }
+    var cleanupPendingIds by remember { mutableStateOf<List<String>?>(null) }
+    var freeSpaceBytes by remember { mutableStateOf<Long?>(null) }
     val openDownloadsDirectoryFailedText = stringResource(Res.string.downloads_open_directory_failed)
 
     val completedBytes = remember(uiState.items) {
         uiState.completedItems.sumOf { it.totalBytes ?: it.downloadedBytes }
+    }
+    val watchedCleanupItems = remember(
+        uiState.items,
+        watchedUiState.watchedKeys,
+        fullyWatchedSeriesKeys,
+    ) {
+        watchedCompletedDownloadItems(
+            items = uiState.items,
+            watchedKeys = watchedUiState.watchedKeys,
+            fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+        )
+    }
+    LaunchedEffect(uiState.items.size, completedBytes) {
+        freeSpaceBytes = DownloadsDeviceStorage.freeSpaceBytes()
+    }
+    val storageSummary = if (selectedShowId == null) {
+        stringResource(
+            Res.string.downloads_storage_summary,
+            formatBytes(completedBytes),
+            freeSpaceBytes?.let(::formatBytes) ?: "—",
+        )
+    } else {
+        null
     }
     val downloadsSummary = if (uiState.items.isEmpty() || selectedShowId != null) {
         null
@@ -110,6 +150,12 @@ fun DownloadsScreen(
                         }
                     },
                     actions = {
+                        IconButton(onClick = { showSettings = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = stringResource(Res.string.downloads_settings_title),
+                            )
+                        }
                         IconButton(
                             onClick = {
                                 if (!DownloadsPlatformDownloader.openDownloadsDirectory()) {
@@ -132,6 +178,26 @@ fun DownloadsScreen(
                         color = MaterialTheme.nuvio.colors.textSecondary,
                     )
                 }
+                if (storageSummary != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 12.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = storageSummary,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.nuvio.colors.textSecondary,
+                        )
+                        if (watchedCleanupItems.isNotEmpty()) {
+                            TextButton(onClick = { showCleanupSheet = true }) {
+                                Text(stringResource(Res.string.downloads_cleanup_action))
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -152,6 +218,45 @@ fun DownloadsScreen(
                 onDeleteDownload = { downloadPendingDeletionId = it },
             )
         }
+    }
+
+    if (showSettings) {
+        DownloadSettingsSheet(
+            wifiOnlyEnabled = wifiOnlyEnabled,
+            onWifiOnlyChanged = DownloadsRepository::setWifiOnlyEnabled,
+            onDismiss = { showSettings = false },
+        )
+    }
+
+    if (showCleanupSheet) {
+        DownloadCleanupSheet(
+            items = watchedCleanupItems,
+            onConfirm = { ids ->
+                showCleanupSheet = false
+                cleanupPendingIds = ids
+            },
+            onDismiss = { showCleanupSheet = false },
+        )
+    }
+
+    val pendingCleanupIds = cleanupPendingIds
+    if (pendingCleanupIds != null) {
+        NuvioStatusModal(
+            title = stringResource(Res.string.downloads_cleanup_confirm_title),
+            message = stringResource(
+                Res.string.downloads_cleanup_confirm_message,
+                pendingCleanupIds.size,
+            ),
+            isVisible = true,
+            destructive = true,
+            confirmText = stringResource(Res.string.action_delete),
+            dismissText = stringResource(Res.string.action_no),
+            onConfirm = {
+                DownloadsRepository.removeDownloads(pendingCleanupIds)
+                cleanupPendingIds = null
+            },
+            onDismiss = { cleanupPendingIds = null },
+        )
     }
 
     val pendingDeletionId = downloadPendingDeletionId
@@ -543,6 +648,10 @@ private fun statusText(item: DownloadItem): String {
         formatBytes(item.downloadedBytes)
     }
 
+    if (item.isWaitingForWifi) {
+        return stringResource(Res.string.downloads_status_waiting_for_wifi, size)
+    }
+
     return when (item.status) {
         DownloadStatus.Downloading -> stringResource(Res.string.downloads_status_downloading, size)
         DownloadStatus.Paused -> stringResource(Res.string.downloads_status_paused, size)
@@ -554,7 +663,7 @@ private fun statusText(item: DownloadItem): String {
     }
 }
 
-private fun formatBytes(bytes: Long): String {
+internal fun formatBytes(bytes: Long): String {
     if (bytes <= 0L) return "0 ${localizedByteUnit("B")}"
     val kib = 1024.0
     val mib = kib * 1024.0

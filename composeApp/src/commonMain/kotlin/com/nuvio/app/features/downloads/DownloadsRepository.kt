@@ -1,6 +1,8 @@
 package com.nuvio.app.features.downloads
 
 import com.nuvio.app.core.i18n.localizedUiText
+import com.nuvio.app.core.network.NetworkConnectionMonitor
+import com.nuvio.app.core.network.NetworkConnectionType
 import com.nuvio.app.features.player.SubtitleRequestExtras
 import com.nuvio.app.features.player.addonSubtitleRequests
 import com.nuvio.app.features.streams.StreamItem
@@ -11,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
@@ -44,6 +47,12 @@ object DownloadsRepository {
     /** A retry asks the source for a new link, which is network work and never runs on the caller. */
     private val retryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    private val _wifiOnlyEnabled = MutableStateFlow(false)
+    val wifiOnlyEnabled: StateFlow<Boolean> = _wifiOnlyEnabled.asStateFlow()
+
+    private val networkScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var networkMonitorStarted = false
+
     fun ensureLoaded() {
         if (hasLoaded) return
         loadFromDisk()
@@ -63,6 +72,8 @@ object DownloadsRepository {
         lastProgressPersistAtMs.clear()
         hasLoaded = false
         _hasUnseenCompleted.value = false
+        _wifiOnlyEnabled.value = false
+        DownloadsStorage.saveWifiOnlyEnabled(false)
         _uiState.value = DownloadsUiState()
         notifyLiveStatusPlatform()
     }
@@ -184,6 +195,7 @@ object DownloadsRepository {
             downloadId = downloadId,
         )
 
+        val waitingForWifi = shouldWaitForWifi()
         val item = DownloadItem(
             id = downloadId,
             contentType = contentType,
@@ -213,7 +225,8 @@ object DownloadsRepository {
             sourceSubtitles = stream.externalSubtitles,
             localFileUri = null,
             fileName = fileName,
-            status = DownloadStatus.Downloading,
+            status = if (waitingForWifi) DownloadStatus.Paused else DownloadStatus.Downloading,
+            pausedForWifi = waitingForWifi,
             downloadedBytes = 0L,
             totalBytes = null,
             errorMessage = null,
@@ -224,7 +237,7 @@ object DownloadsRepository {
         currentItems.add(0, item)
         publish(currentItems)
         persist()
-        startDownload(item)
+        if (!waitingForWifi) startDownload(item)
 
         return if (replacedExisting) {
             DownloadEnqueueResult.Replaced
@@ -245,6 +258,7 @@ object DownloadsRepository {
                 // This is the pause the viewer asked for, so coming back to the foreground must
                 // not undo it.
                 pausedByBackground = false,
+                pausedForWifi = false,
                 updatedAtEpochMs = DownloadsClock.nowEpochMs(),
                 errorMessage = null,
             )
@@ -280,6 +294,7 @@ object DownloadsRepository {
                     current.copy(
                         status = DownloadStatus.Paused,
                         pausedByBackground = true,
+                        pausedForWifi = false,
                         updatedAtEpochMs = DownloadsClock.nowEpochMs(),
                         errorMessage = null,
                     )
@@ -308,9 +323,24 @@ object DownloadsRepository {
         val item = _uiState.value.items.firstOrNull { it.id == downloadId } ?: return
         if (item.status != DownloadStatus.Paused && item.status != DownloadStatus.Failed) return
 
+        if (shouldWaitForWifi()) {
+            val waiting = item.copy(
+                status = DownloadStatus.Paused,
+                pausedByBackground = false,
+                pausedForWifi = true,
+                errorMessage = null,
+                localFileUri = null,
+                updatedAtEpochMs = DownloadsClock.nowEpochMs(),
+            )
+            replaceItem(waiting)
+            persist()
+            return
+        }
+
         val reset = item.copy(
             status = DownloadStatus.Downloading,
             pausedByBackground = false,
+            pausedForWifi = false,
             errorMessage = null,
             localFileUri = null,
             updatedAtEpochMs = DownloadsClock.nowEpochMs(),
@@ -319,6 +349,19 @@ object DownloadsRepository {
         replaceItem(reset)
         persist()
         startDownload(reset)
+    }
+
+    fun setWifiOnlyEnabled(enabled: Boolean) {
+        ensureLoaded()
+        if (_wifiOnlyEnabled.value == enabled) return
+        _wifiOnlyEnabled.value = enabled
+        DownloadsStorage.saveWifiOnlyEnabled(enabled)
+        if (enabled) {
+            ensureNetworkMonitorStarted()
+            applyWifiOnlyPolicy()
+        } else {
+            resumeDownloadsWaitingForWifi()
+        }
     }
 
     /**
@@ -368,10 +411,12 @@ object DownloadsRepository {
                 lastProgressPersistAtMs.remove(item.id)
             }
 
+            val waitingForWifi = shouldWaitForWifi()
             val next = item.copy(
                 sourceUrl = freshUrl,
-                status = DownloadStatus.Downloading,
+                status = if (waitingForWifi) DownloadStatus.Paused else DownloadStatus.Downloading,
                 pausedByBackground = false,
+                pausedForWifi = waitingForWifi,
                 localFileUri = null,
                 downloadedBytes = if (addressChanged) 0L else item.downloadedBytes,
                 totalBytes = if (addressChanged) null else item.totalBytes,
@@ -380,7 +425,7 @@ object DownloadsRepository {
             )
             replaceItem(next)
             persist()
-            startDownload(next)
+            if (!waitingForWifi) startDownload(next)
         }
     }
 
@@ -391,7 +436,13 @@ object DownloadsRepository {
         val restored = DownloadsPlatformDownloader.restoreItem(item)
         replaceItem(restored)
         persist()
-        if (restored.status == DownloadStatus.Downloading) startDownload(restored)
+        if (restored.status == DownloadStatus.Downloading) {
+            if (shouldWaitForWifi()) {
+                pauseActiveDownloadsForWifi()
+            } else {
+                startDownload(restored)
+            }
+        }
     }
 
     fun cancelDownload(downloadId: String) {
@@ -407,9 +458,27 @@ object DownloadsRepository {
         persist()
     }
 
+    fun removeDownloads(downloadIds: Collection<String>) {
+        ensureLoaded()
+        val ids = downloadIds.toSet()
+        if (ids.isEmpty()) return
+        _uiState.value.items
+            .filter { it.id in ids }
+            .forEach { item ->
+                activeHandles.remove(item.id)?.cancel()
+                lastProgressPersistAtMs.remove(item.id)
+                DownloadsPlatformDownloader.removeFile(playableLocalFileUri(item) ?: item.localFileUri)
+                DownloadsPlatformDownloader.removePartialFile(item.fileName)
+            }
+        publish(_uiState.value.items.filterNot { it.id in ids })
+        persist()
+    }
+
     private fun loadFromDisk() {
         _hasUnseenCompleted.value = false
         hasLoaded = true
+        _wifiOnlyEnabled.value = DownloadsStorage.loadWifiOnlyEnabled() == true
+        if (_wifiOnlyEnabled.value) ensureNetworkMonitorStarted()
         val payload = DownloadsStorage.loadPayload().orEmpty().trim()
         if (payload.isEmpty()) {
             _uiState.value = DownloadsUiState()
@@ -434,8 +503,78 @@ object DownloadsRepository {
         if (shouldPersistNormalized) {
             persist()
         }
-        normalized.filter { it.status == DownloadStatus.Downloading && it.id !in activeHandles }
+        applyWifiOnlyPolicy()
+        _uiState.value.items
+            .filter { it.status == DownloadStatus.Downloading && it.id !in activeHandles }
             .forEach(::startDownload)
+    }
+
+    private fun ensureNetworkMonitorStarted() {
+        if (networkMonitorStarted) return
+        networkMonitorStarted = true
+        NetworkConnectionMonitor.ensureStarted()
+        networkScope.launch {
+            NetworkConnectionMonitor.connectionType.collect { type ->
+                handleConnectionTypeChanged(type)
+            }
+        }
+    }
+
+    private fun handleConnectionTypeChanged(type: NetworkConnectionType) {
+        if (!hasLoaded) return
+        val wifiOnly = _wifiOnlyEnabled.value
+        when {
+            wifiOnly && type == NetworkConnectionType.Cellular -> pauseActiveDownloadsForWifi()
+            type == NetworkConnectionType.Offline -> Unit
+            else -> resumeDownloadsWaitingForWifi()
+        }
+    }
+
+    private fun applyWifiOnlyPolicy() {
+        if (!hasLoaded) return
+        val type = NetworkConnectionMonitor.connectionType.value
+        when {
+            shouldWaitForWifiDownload(_wifiOnlyEnabled.value, type) -> pauseActiveDownloadsForWifi()
+            type == NetworkConnectionType.Offline -> Unit
+            else -> resumeDownloadsWaitingForWifi()
+        }
+    }
+
+    private fun shouldWaitForWifi(): Boolean =
+        shouldWaitForWifiDownload(
+            wifiOnlyEnabled = _wifiOnlyEnabled.value,
+            connectionType = NetworkConnectionMonitor.connectionType.value,
+        )
+
+    private fun pauseActiveDownloadsForWifi() {
+        ensureLoaded()
+        val downloadingIds = _uiState.value.items
+            .filter { it.status == DownloadStatus.Downloading }
+            .map { it.id }
+        downloadingIds.forEach { downloadId ->
+            mutateItem(downloadId) { current ->
+                if (current.status != DownloadStatus.Downloading) {
+                    current
+                } else {
+                    current.copy(
+                        status = DownloadStatus.Paused,
+                        pausedByBackground = false,
+                        pausedForWifi = true,
+                        updatedAtEpochMs = DownloadsClock.nowEpochMs(),
+                        errorMessage = null,
+                    )
+                }
+            }
+            activeHandles.remove(downloadId)?.cancel()
+        }
+    }
+
+    private fun resumeDownloadsWaitingForWifi() {
+        if (!hasLoaded) return
+        val waitingIds = _uiState.value.items
+            .filter { item -> item.status == DownloadStatus.Paused && item.pausedForWifi }
+            .map { item -> item.id }
+        waitingIds.forEach(::resumeDownload)
     }
 
     private fun startDownload(item: DownloadItem) {

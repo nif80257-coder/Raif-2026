@@ -55,6 +55,8 @@ data class DownloadItem(
      * foreground resumes only the rows that carry this flag; a pause the viewer asked for stays.
      */
     val pausedByBackground: Boolean = false,
+    /** True while the row waits for Wi-Fi because Wi-Fi-only downloads are on. */
+    val pausedForWifi: Boolean = false,
     val downloadedBytes: Long = 0L,
     val totalBytes: Long? = null,
     val errorMessage: String? = null,
@@ -66,6 +68,9 @@ data class DownloadItem(
 
     val isPlayable: Boolean
         get() = status == DownloadStatus.Completed && !localFileUri.isNullOrBlank()
+
+    val isWaitingForWifi: Boolean
+        get() = status == DownloadStatus.Paused && pausedForWifi
 
     val displaySubtitle: String
         get() = episodeTitle.orEmpty()

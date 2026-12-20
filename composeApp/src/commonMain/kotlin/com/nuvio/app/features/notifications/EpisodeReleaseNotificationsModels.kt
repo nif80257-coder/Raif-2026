@@ -34,6 +34,7 @@ internal data class TrackedFollowedShow(
     val contentId: String,
     val contentType: String,
     val followedOnIsoDate: String,
+    val notificationsEnabled: Boolean = true,
 )
 
 internal data class EpisodeReleaseNotificationRequest(

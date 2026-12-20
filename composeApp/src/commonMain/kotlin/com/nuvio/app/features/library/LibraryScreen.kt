@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -90,6 +91,7 @@ import com.nuvio.app.features.servers.ServerRepository
 import com.nuvio.app.features.home.components.HomePosterCard
 import com.nuvio.app.features.home.components.HomeSkeletonRow
 import com.nuvio.app.features.home.components.posterGridColumnCountForWidth
+import com.nuvio.app.features.notifications.UpcomingEpisodesScreen
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.tracking.TrackingRefreshIntent
 import com.nuvio.app.features.watched.WatchedRepository
@@ -167,6 +169,7 @@ fun LibraryScreen(
         selectedTypeName?.let { runCatching { CloudLibraryItemType.valueOf(it) }.getOrNull() }
     }
     var selectedCloudItemKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var showUpcoming by rememberSaveable { mutableStateOf(false) }
     var selectedLibrarySectionKey by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedLibraryType by rememberSaveable { mutableStateOf<String?>(null) }
     val coroutineScope = rememberCoroutineScope()
@@ -298,6 +301,12 @@ fun LibraryScreen(
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        if (showUpcoming) {
+            UpcomingEpisodesScreen(
+                onBack = { showUpcoming = false },
+                onOpenSeries = { item -> onPosterClick?.invoke(item) },
+            )
+        } else {
         val gridColumns = remember(maxWidth) { posterGridColumnCountForWidth(maxWidth) }
 
         NuvioScreen(
@@ -336,6 +345,13 @@ fun LibraryScreen(
                             modifier = Modifier.padding(horizontal = 16.dp),
                             actions = {
                                 if (sourceMode == LibraryViewMode.Saved) {
+                                    IconButton(onClick = { showUpcoming = true }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Notifications,
+                                            contentDescription = stringResource(Res.string.upcoming_episodes_title),
+                                            tint = MaterialTheme.nuvio.colors.textSecondary,
+                                        )
+                                    }
                                     if (onFavoritesClick != null) {
                                         IconButton(onClick = onFavoritesClick) {
                                             Icon(
@@ -541,6 +557,7 @@ fun LibraryScreen(
                     }
                 }
             }
+        }
         }
     }
 }

@@ -1,0 +1,198 @@
+package com.nuvio.app.features.notifications
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.format.formatReleaseDateForDisplay
+import com.nuvio.app.core.ui.NuvioLoadingIndicator
+import com.nuvio.app.core.ui.NuvioScreen
+import com.nuvio.app.core.ui.NuvioScreenHeader
+import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.features.library.LibraryItem
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.compose_player_episode_code_full
+import nuvio.composeapp.generated.resources.upcoming_episodes_alerts_description
+import nuvio.composeapp.generated.resources.upcoming_episodes_empty
+import nuvio.composeapp.generated.resources.upcoming_episodes_title
+import org.jetbrains.compose.resources.stringResource
+
+@Composable
+internal fun UpcomingEpisodesScreen(
+    onBack: () -> Unit,
+    onOpenSeries: (LibraryItem) -> Unit,
+) {
+    val uiState by UpcomingEpisodesRepository.uiState.collectAsStateWithLifecycle()
+    val followedShowAlerts by EpisodeReleaseNotificationsRepository.followedShowAlerts
+        .collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) {
+        EpisodeReleaseNotificationsRepository.ensureLoaded()
+        UpcomingEpisodesRepository.refresh()
+    }
+    val groups = remember(uiState.items) { groupUpcomingEpisodesByDate(uiState.items) }
+
+    NuvioScreen {
+        stickyHeader {
+            NuvioScreenHeader(
+                title = stringResource(Res.string.upcoming_episodes_title),
+                onBack = onBack,
+            )
+        }
+
+        if (uiState.isLoading && uiState.items.isEmpty()) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 48.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    NuvioLoadingIndicator()
+                }
+            }
+        } else if (groups.isEmpty()) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 40.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(Res.string.upcoming_episodes_empty),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.nuvio.colors.textSecondary,
+                    )
+                }
+            }
+        } else {
+            groups.forEach { (dateIso, episodes) ->
+                item(key = "upcoming-date:$dateIso") {
+                    Text(
+                        text = formatReleaseDateForDisplay(dateIso),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.nuvio.colors.textPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                items(
+                    items = episodes,
+                    key = { episode -> "${episode.series.type}:${episode.series.id}:${episode.episodeId}" },
+                ) { episode ->
+                    val showKey = buildTrackedShowKey(episode.series.type, episode.series.id)
+                    UpcomingEpisodeRow(
+                        episode = episode,
+                        alertsEnabled = followedShowAlerts[showKey] ?: true,
+                        onOpenSeries = { onOpenSeries(episode.series) },
+                        onAlertsChanged = { enabled ->
+                            EpisodeReleaseNotificationsRepository.setFollowedShowNotificationsEnabled(
+                                contentType = episode.series.type,
+                                contentId = episode.series.id,
+                                enabled = enabled,
+                            )
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpcomingEpisodeRow(
+    episode: UpcomingEpisode,
+    alertsEnabled: Boolean,
+    onOpenSeries: () -> Unit,
+    onAlertsChanged: (Boolean) -> Unit,
+) {
+    val episodeCode = if (episode.seasonNumber != null && episode.episodeNumber != null) {
+        stringResource(
+            Res.string.compose_player_episode_code_full,
+            episode.seasonNumber,
+            episode.episodeNumber,
+        )
+    } else {
+        null
+    }
+    val episodeLabel = listOfNotNull(episodeCode, episode.episodeTitle).joinToString(" • ")
+    val alertsDescription = stringResource(
+        Res.string.upcoming_episodes_alerts_description,
+        episode.series.name,
+    )
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .clickable(onClick = onOpenSeries),
+        shape = MaterialTheme.nuvio.shapes.compactCard,
+        color = MaterialTheme.nuvio.colors.surfaceCard,
+        border = BorderStroke(
+            MaterialTheme.nuvio.borders.hairline,
+            MaterialTheme.nuvio.colors.borderSubtle,
+        ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = episode.series.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.nuvio.colors.textPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (episodeLabel.isNotBlank()) {
+                    Text(
+                        text = episodeLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.nuvio.colors.textSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = formatReleaseDateForDisplay(episode.releaseDateIso),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.nuvio.colors.textSecondary,
+                )
+            }
+            Switch(
+                checked = alertsEnabled,
+                onCheckedChange = onAlertsChanged,
+                modifier = Modifier.semantics { contentDescription = alertsDescription },
+            )
+        }
+    }
+}

@@ -49,6 +49,9 @@ object EpisodeReleaseNotificationsRepository {
     private val _uiState = MutableStateFlow(EpisodeReleaseNotificationsUiState())
     val uiState: StateFlow<EpisodeReleaseNotificationsUiState> = _uiState.asStateFlow()
 
+    private val _followedShowAlerts = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    val followedShowAlerts: StateFlow<Map<String, Boolean>> = _followedShowAlerts.asStateFlow()
+
     @Volatile
     private var hasLoaded = false
     @Volatile
@@ -89,6 +92,7 @@ object EpisodeReleaseNotificationsRepository {
     fun clearLocalState() {
         hasLoaded = false
         trackedShowsByKey = emptyMap()
+        _followedShowAlerts.value = emptyMap()
         _uiState.value = EpisodeReleaseNotificationsUiState()
         scope.launch {
             runCatchingCancellable { EpisodeReleaseNotificationPlatform.clearScheduledEpisodeReleaseNotifications() }
@@ -245,6 +249,31 @@ object EpisodeReleaseNotificationsRepository {
     }
 
     /**
+     * Turns episode release notifications on or off for one followed show without changing the
+     * global switch or any other show.
+     */
+    fun setFollowedShowNotificationsEnabled(
+        contentType: String,
+        contentId: String,
+        enabled: Boolean,
+    ) {
+        ensureLoaded()
+        val key = buildTrackedShowKey(contentType, contentId)
+        if (key !in trackedShowsByKey) {
+            LibraryRepository.ensureLoaded()
+            reconcileTrackedShows(LibraryRepository.uiState.value)
+        }
+        val trackedShow = trackedShowsByKey[key] ?: return
+        if (trackedShow.notificationsEnabled == enabled) return
+        trackedShowsByKey = trackedShowsByKey + (key to trackedShow.copy(notificationsEnabled = enabled))
+        publishFollowedShowAlerts()
+        persist()
+        if (_uiState.value.isEnabled) {
+            scope.launch { refreshScheduledNotifications() }
+        }
+    }
+
+    /**
      * Background refresh: loads the saved follow list when needed, then reschedules and returns only
      * once the work has finished, so the caller can report the outcome to the system.
      */
@@ -279,7 +308,14 @@ object EpisodeReleaseNotificationsRepository {
             testTargetTitle = null,
             errorMessage = null,
         )
+        publishFollowedShowAlerts()
         updateTestTargetState()
+    }
+
+    private fun publishFollowedShowAlerts() {
+        _followedShowAlerts.value = trackedShowsByKey.mapValues { (_, show) ->
+            show.notificationsEnabled
+        }
     }
 
     private fun persist() {
@@ -334,6 +370,7 @@ object EpisodeReleaseNotificationsRepository {
         val changed = nextTrackedShows != trackedShowsByKey
         if (changed) {
             trackedShowsByKey = nextTrackedShows.toMap()
+            publishFollowedShowAlerts()
         }
         updateTestTargetState()
         return changed
@@ -387,7 +424,8 @@ object EpisodeReleaseNotificationsRepository {
                 errorMessage = null,
             )
 
-            if (trackedShowsByKey.isEmpty()) {
+            val showsToSchedule = trackedShowsByKey.values.filter { show -> show.notificationsEnabled }
+            if (showsToSchedule.isEmpty()) {
                 runCatchingCancellable { EpisodeReleaseNotificationPlatform.clearScheduledEpisodeReleaseNotifications() }
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
@@ -404,7 +442,7 @@ object EpisodeReleaseNotificationsRepository {
             }
 
             val semaphore = Semaphore(metadataFetchConcurrency)
-            val requests = trackedShowsByKey.values.map { trackedShow ->
+            val requests = showsToSchedule.map { trackedShow ->
                 scope.async {
                     semaphore.withPermit {
                         buildRequestsForShow(trackedShow)
