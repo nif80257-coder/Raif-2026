@@ -60,30 +60,29 @@ internal object UpcomingEpisodesRepository {
                     .filter { item -> isSeriesLibraryType(item.type) }
                 if (followedShows.isEmpty()) {
                     _uiState.value = UpcomingEpisodesUiState(isLoading = false)
-                    return
-                }
+                } else {
+                    AddonRepository.initialize()
+                    withTimeoutOrNull(10_000L) {
+                        AddonRepository.awaitManifestsLoaded()
+                    }
 
-                AddonRepository.initialize()
-                withTimeoutOrNull(10_000L) {
-                    AddonRepository.awaitManifestsLoaded()
-                }
-
-                val todayIsoDate = CurrentDateProvider.todayIsoDate()
-                val semaphore = Semaphore(metadataFetchConcurrency)
-                val episodes = followedShows
-                    .map { show ->
-                        scope.async {
-                            semaphore.withPermit {
-                                upcomingEpisodesForShow(show, todayIsoDate)
+                    val todayIsoDate = CurrentDateProvider.todayIsoDate()
+                    val semaphore = Semaphore(metadataFetchConcurrency)
+                    val episodes = followedShows
+                        .map { show ->
+                            scope.async {
+                                semaphore.withPermit {
+                                    upcomingEpisodesForShow(show, todayIsoDate)
+                                }
                             }
                         }
-                    }
-                    .awaitAll()
-                    .flatten()
-                _uiState.value = UpcomingEpisodesUiState(
-                    isLoading = false,
-                    items = sortedUpcomingEpisodes(episodes),
-                )
+                        .awaitAll()
+                        .flatten()
+                    _uiState.value = UpcomingEpisodesUiState(
+                        isLoading = false,
+                        items = sortedUpcomingEpisodes(episodes),
+                    )
+                }
             }
         }
     }
