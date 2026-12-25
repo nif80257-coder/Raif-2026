@@ -294,6 +294,7 @@ final class MPVPlayerViewController: UIViewController {
     /// the remembered one as soon as add-ons answer, often while the stream still opens) waits here.
     private var pendingSubtitleUrl: String?
     private var isFileLoaded = false
+    private var recordedPlaybackStart = false
     private var pendingLoadRetryWorkItem: DispatchWorkItem?
     private var mpv: OpaquePointer?
     private var cachedNowPlayingMetadata: CachedNowPlayingMetadata?
@@ -372,6 +373,7 @@ final class MPVPlayerViewController: UIViewController {
         layoutMetalLayer()
 
         setupMpv()
+        PlaybackTrailKt.recordPlaybackStage(stage: "created")
         activateAudioSessionForPlayback()
         setupNotifications()
         refreshImmersiveSystemUI()
@@ -401,6 +403,7 @@ final class MPVPlayerViewController: UIViewController {
         publishCachedNowPlayingInfoIfNeeded()
         syncVideoSurfaceLayout()
         attemptStartPendingLoad()
+        PlaybackTrailKt.recordPlaybackStage(stage: "appeared")
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -701,6 +704,8 @@ final class MPVPlayerViewController: UIViewController {
         guard mpv != nil else { return }
         layoutMetalLayer()
         clearPlaybackError()
+        recordedPlaybackStart = false
+        PlaybackTrailKt.recordPlaybackStage(stage: "loading")
         let sanitizedHeaders = sanitizeRequestHeaders(request.requestHeaders)
         activeRequestHeaders = sanitizedHeaders
         applyRequestHeaders(sanitizedHeaders)
@@ -1024,12 +1029,31 @@ final class MPVPlayerViewController: UIViewController {
         startupSubtitles = []
         pendingSubtitleUrl = nil
         isFileLoaded = false
+        recordedPlaybackStart = false
         nowPlayingController.invalidate()
         clearPlaybackError()
         deactivateAudioSession()
         guard let ctx = mpv else { return }
-        mpv = nil  // nil first so event loop stops reading
-        mpv_terminate_destroy(ctx)
+        PlaybackTrailKt.recordPlaybackStage(stage: "teardown")
+        mpv = nil  // nil first so polling and the event loop stop reading
+        // The wakeup callback holds an unretained pointer to this controller: stop it before
+        // the core is destroyed, so a wakeup cannot call into a controller that is gone.
+        mpv_set_wakeup_callback(ctx, nil, nil)
+        // libmpv's own rule: terminate the core on a background serial queue, never on main,
+        // or the main thread deadlocks. The event queue is that queue, so a drain already
+        // reading this handle finishes first, and a wakeup that slips in afterwards finds
+        // `mpv == nil` and returns. The core also uses the Metal layer as its `wid`, so the
+        // layer is kept alive until the core has let go of it, even though the bridge releases
+        // this controller as soon as this method returns.
+        let renderLayer = metalLayer
+        eventQueue.async {
+            _ = renderLayer
+            mpv_unobserve_property(ctx, 0)
+            mpv_terminate_destroy(ctx)
+            DispatchQueue.main.async {
+                PlaybackTrailKt.recordPlaybackClosed()
+            }
+        }
     }
 
     private func activateAudioSessionForPlayback() {
@@ -1320,6 +1344,7 @@ final class MPVPlayerViewController: UIViewController {
                         self.clearPlaybackError()
                         self.isPlayerLoading = false
                         self.isFileLoaded = true
+                        PlaybackTrailKt.recordPlaybackStage(stage: "file-loaded")
                         let subtitles = self.startupSubtitles
                         self.startupSubtitles = []
                         subtitles.forEach { self.addSubtitle($0, mode: "auto") }
@@ -1333,6 +1358,10 @@ final class MPVPlayerViewController: UIViewController {
                     }
                 case MPV_EVENT_PLAYBACK_RESTART:
                     DispatchQueue.main.async {
+                        if self.isFileLoaded && !self.recordedPlaybackStart {
+                            self.recordedPlaybackStart = true
+                            PlaybackTrailKt.recordPlaybackStage(stage: "playing")
+                        }
                         self.updateState()
                         self.publishNowPlayingForPlaybackSession()
                         self.syncNowPlayingPlaybackState(isPlaying: self.isPlayerPlaying, force: true)
@@ -1344,6 +1373,9 @@ final class MPVPlayerViewController: UIViewController {
                             let errorText = String(cString: mpv_error_string(endFile.error))
                             self.setPlaybackError("[mpv] \(errorText)")
                             print("[MPV] End file error: \(errorText)")
+                            DispatchQueue.main.async {
+                                PlaybackTrailKt.recordPlaybackStage(stage: "end-error \(errorText)")
+                            }
                         }
                     }
                 case MPV_EVENT_SHUTDOWN:

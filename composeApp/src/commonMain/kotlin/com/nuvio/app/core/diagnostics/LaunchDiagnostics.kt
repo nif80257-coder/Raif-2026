@@ -50,6 +50,9 @@ internal object LaunchDiagnostics {
     /** The stage recorded before the app knows anything, so a death right here still leaves a mark. */
     private const val BeginStage = "begin"
 
+    /** Prefix of the stages the native player records; see PlaybackTrail in iosMain. */
+    private const val PlayerStagePrefix = "player:"
+
     private var began = false
 
     /**
@@ -223,16 +226,43 @@ internal object LaunchDiagnostics {
             ?.toList()
             .orEmpty()
 
+    /**
+     * Whether what the previous launch left is worth a report.
+     *
+     * A launch that reached its home screen and stopped there ended where it meant to, so it has
+     * nothing to say. One that went on to open the player did not: an app that ended while the
+     * player was open leaves its last player stage behind even when no exception was recorded — a
+     * native fault or a watchdog stop writes no stack — so that stage is the only witness, and it
+     * is reported. A player that closed writes the stage the exit leaves in its place, which is
+     * not a player stage, and is again nothing to report.
+     */
+    internal fun shouldReportPreviousLaunch(
+        crash: String?,
+        stage: String?,
+        reachedHome: Boolean,
+        nowCrash: String?,
+    ): Boolean {
+        if (!nowCrash.isNullOrBlank()) return true
+        if (!crash.isNullOrBlank()) return true
+        if (stage.isNullOrBlank()) return false
+        if (stage.startsWith(PlayerStagePrefix)) return true
+        return !reachedHome
+    }
+
     /** Everything known about the previous launch, as the text the gate shows and the user can share. */
     fun report(): String? {
         val crash = lastCrash()
         val stage = lastStage()
         val now = currentStage()
         val nowCrash = currentCrash()
-        if (crash.isNullOrBlank() && stage.isNullOrBlank() && nowCrash.isNullOrBlank()) return null
-        // The previous launch reached its home screen and nothing failed: nothing to report over the
-        // screen the viewer opened the app for.
-        if (crash.isNullOrBlank() && nowCrash.isNullOrBlank() && lastLaunchReachedHome()) return null
+        if (
+            !shouldReportPreviousLaunch(
+                crash = crash,
+                stage = stage,
+                reachedHome = lastLaunchReachedHome(),
+                nowCrash = nowCrash,
+            )
+        ) return null
         return buildString {
             if (!crash.isNullOrBlank()) {
                 append("آخر انهيار في التشغيل السابق:\n")
