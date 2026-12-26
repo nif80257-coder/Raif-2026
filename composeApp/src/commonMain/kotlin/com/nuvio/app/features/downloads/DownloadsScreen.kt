@@ -1,6 +1,7 @@
 package com.nuvio.app.features.downloads
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,12 +14,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
@@ -37,6 +43,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -79,6 +87,7 @@ fun DownloadsScreen(
     }
 
     var selectedShowId by rememberSaveable(initialShowId) { mutableStateOf(initialShowId) }
+    var searchQuery by remember { mutableStateOf("") }
     var downloadPendingDeletionId by rememberSaveable { mutableStateOf<String?>(null) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showCleanupSheet by rememberSaveable { mutableStateOf(false) }
@@ -90,6 +99,10 @@ fun DownloadsScreen(
         uiState.completedItems.sumOf { it.totalBytes ?: it.downloadedBytes }
     }
     val bulkControl = remember(uiState.items) { bulkDownloadControl(uiState.items) }
+    val searchActive = searchQuery.isNotBlank()
+    val filteredItems = remember(uiState.items, searchQuery) {
+        filterDownloadedItems(uiState.items, searchQuery)
+    }
     val watchedCleanupItems = remember(
         uiState.items,
         watchedUiState.watchedKeys,
@@ -209,12 +222,20 @@ fun DownloadsScreen(
                         modifier = Modifier.padding(start = 4.dp, end = 16.dp, bottom = 4.dp),
                     )
                 }
+                if (selectedShowId == null && uiState.items.isNotEmpty()) {
+                    DownloadsSearchField(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                    )
+                }
             }
         }
 
         if (selectedShowId == null) {
             downloadsRootContent(
-                uiState = uiState,
+                uiState = uiState.copy(items = filteredItems),
+                isSearching = searchActive,
                 onOpenDownload = onOpenDownload,
                 onOpenShow = { showId, title ->
                     onNavigateToShow?.invoke(showId, title) ?: run { selectedShowId = showId }
@@ -290,6 +311,7 @@ fun DownloadsScreen(
 
 private fun LazyListScope.downloadsRootContent(
     uiState: DownloadsUiState,
+    isSearching: Boolean,
     onOpenDownload: (DownloadItem) -> Unit,
     onOpenShow: (showId: String, title: String) -> Unit,
     onDeleteDownload: (String) -> Unit,
@@ -409,7 +431,13 @@ private fun LazyListScope.downloadsRootContent(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = stringResource(Res.string.downloads_empty_title),
+                    text = stringResource(
+                        if (isSearching) {
+                            Res.string.downloads_search_no_results
+                        } else {
+                            Res.string.downloads_empty_title
+                        },
+                    ),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.nuvio.colors.textSecondary,
                 )
@@ -624,6 +652,62 @@ private fun shareDownloadedFile(item: DownloadItem) {
     if (item.status != DownloadStatus.Completed) return
     val fileUri = DownloadsRepository.playableLocalFileUri(item) ?: return
     PlatformShare.shareFile(fileUri)
+}
+
+@Composable
+private fun DownloadsSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = MaterialTheme.nuvio
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(tokens.colors.surface)
+            .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Search,
+            contentDescription = null,
+            tint = tokens.colors.textMuted,
+            modifier = Modifier.size(20.dp),
+        )
+        BasicTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            singleLine = true,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 8.dp, vertical = 14.dp),
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = tokens.colors.textPrimary),
+            cursorBrush = SolidColor(tokens.colors.accent),
+            decorationBox = { innerTextField ->
+                Box {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = stringResource(Res.string.downloads_search_placeholder),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = tokens.colors.textMuted,
+                        )
+                    }
+                    innerTextField()
+                }
+            },
+        )
+        if (query.isNotEmpty()) {
+            IconButton(onClick = { onQueryChange("") }) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = stringResource(Res.string.downloads_search_clear),
+                    tint = tokens.colors.textMuted,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    }
 }
 
 @Composable

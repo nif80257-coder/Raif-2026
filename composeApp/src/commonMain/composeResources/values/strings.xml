@@ -742,6 +742,9 @@
     <string name="downloads_bulk_pause_all_with_paused">Pause all · %1$d paused</string>
     <string name="downloads_bulk_resume_all">Resume all · %1$d paused</string>
     <string name="downloads_share_file">Share file</string>
+    <string name="downloads_search_placeholder">Search downloads</string>
+    <string name="downloads_search_clear">Clear search</string>
+    <string name="downloads_search_no_results">No downloads match your search</string>
     <string name="upcoming_episodes_title">Upcoming episodes</string>
     <string name="upcoming_episodes_empty">No upcoming episodes for your followed shows.</string>
     <string name="upcoming_episodes_alerts_description">Episode release notifications for %1$s</string>
