@@ -267,10 +267,18 @@ object DownloadsRepository {
 
     fun pauseActiveDownloads() {
         ensureLoaded()
-        _uiState.value.items
-            .filter { it.status == DownloadStatus.Downloading }
-            .map { it.id }
-            .forEach(::pauseDownload)
+        downloadIdsToPause(_uiState.value.items).forEach(::pauseDownload)
+    }
+
+    /**
+     * The header's resume-all: every row the viewer paused continues from where it stopped.
+     *
+     * Rows waiting for Wi-Fi keep waiting — [resumeDownload] only sets one running when the
+     * Wi-Fi-only rule allows it — and completed or failed rows take no part.
+     */
+    fun resumeAllPausedDownloads() {
+        ensureLoaded()
+        downloadIdsToResume(_uiState.value.items).forEach(::resumeDownload)
     }
 
     /**

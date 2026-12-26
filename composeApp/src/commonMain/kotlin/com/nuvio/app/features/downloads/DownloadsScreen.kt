@@ -87,6 +87,7 @@ fun DownloadsScreen(
     val completedBytes = remember(uiState.items) {
         uiState.completedItems.sumOf { it.totalBytes ?: it.downloadedBytes }
     }
+    val bulkControl = remember(uiState.items) { bulkDownloadControl(uiState.items) }
     val watchedCleanupItems = remember(
         uiState.items,
         watchedUiState.watchedKeys,
@@ -197,6 +198,14 @@ fun DownloadsScreen(
                             }
                         }
                     }
+                }
+                if (selectedShowId == null && bulkControl != null) {
+                    DownloadsBulkControl(
+                        state = bulkControl,
+                        onPauseAll = DownloadsRepository::pauseActiveDownloads,
+                        onResumeAll = DownloadsRepository::resumeAllPausedDownloads,
+                        modifier = Modifier.padding(start = 4.dp, end = 16.dp, bottom = 4.dp),
+                    )
                 }
             }
         }
@@ -594,6 +603,56 @@ private fun DownloadRow(
                         trackColor = MaterialTheme.nuvio.colors.borderDefault,
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadsBulkControl(
+    state: DownloadsBulkControlState,
+    onPauseAll: () -> Unit,
+    onResumeAll: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Start,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        when (state.action) {
+            DownloadsBulkAction.PauseAll -> TextButton(onClick = onPauseAll) {
+                Icon(
+                    imageVector = Icons.Rounded.Pause,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.size(6.dp))
+                Text(
+                    text = if (state.pausedCount > 0) {
+                        stringResource(
+                            Res.string.downloads_bulk_pause_all_with_paused,
+                            state.pausedCount,
+                        )
+                    } else {
+                        stringResource(Res.string.downloads_bulk_pause_all)
+                    },
+                )
+            }
+
+            DownloadsBulkAction.ResumeAll -> TextButton(onClick = onResumeAll) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.size(6.dp))
+                Text(
+                    text = stringResource(
+                        Res.string.downloads_bulk_resume_all,
+                        state.pausedCount,
+                    ),
+                )
             }
         }
     }
