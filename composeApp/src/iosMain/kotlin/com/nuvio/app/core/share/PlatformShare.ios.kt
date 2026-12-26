@@ -4,6 +4,7 @@ import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.useContents
 import platform.CoreGraphics.CGRectMake
+import platform.Foundation.NSFileManager
 import platform.Foundation.NSString
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSUTF8StringEncoding
@@ -61,6 +62,25 @@ actual object PlatformShare {
         val presenter = topViewController() ?: return
         val controller = UIActivityViewController(
             activityItems = listOf(NSURL(string = url), subject),
+            applicationActivities = null,
+        )
+        val popover: UIPopoverPresentationController? = controller.popoverPresentationController
+        if (popover != null) {
+            popover.sourceView = presenter.view
+            presenter.view.bounds.useContents {
+                popover.sourceRect = CGRectMake(size.width / 2.0, size.height / 2.0, 0.0, 0.0)
+            }
+        }
+        presenter.presentViewController(controller, animated = true, completion = null)
+    }
+
+    actual fun shareFile(fileUrl: String) {
+        val presenter = topViewController() ?: return
+        val url = NSURL(string = fileUrl)
+        val path = url.path ?: return
+        if (!NSFileManager.defaultManager.fileExistsAtPath(path)) return
+        val controller = UIActivityViewController(
+            activityItems = listOf(url),
             applicationActivities = null,
         )
         val popover: UIPopoverPresentationController? = controller.popoverPresentationController

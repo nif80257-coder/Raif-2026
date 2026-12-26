@@ -1,6 +1,7 @@
 package com.nuvio.app.features.player
 
 import com.nuvio.app.core.ui.NuvioToastController
+import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.debrid.DirectDebridPlayableResult
 import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
 import com.nuvio.app.features.debrid.toastMessage
@@ -11,18 +12,24 @@ import com.nuvio.app.features.downloads.DownloadSubtitles
 import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.p2p.P2pStreamingEngine
+import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.servers.ServerPlayback
 import com.nuvio.app.features.servers.serverPlaybackMessage
 import com.nuvio.app.features.streams.StreamBehaviorHints
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamLinkCacheRepository
+import com.nuvio.app.features.streams.StreamReleaseFailureMemory
 import com.nuvio.app.features.streams.YouTubeStreamResolver
+import com.nuvio.app.features.streams.isSelectableForPlayback
+import com.nuvio.app.features.streams.releaseIdentityKey
 import com.nuvio.app.features.watchprogress.WatchProgressEntry
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watchprogress.buildPlaybackVideoId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.player_source_not_working_no_alternative
+import nuvio.composeapp.generated.resources.player_source_not_working_recorded
 import nuvio.composeapp.generated.resources.youtube_resolution_failed
 import org.jetbrains.compose.resources.getString
 
@@ -294,6 +301,43 @@ internal fun PlayerScreenRuntime.switchToP2pEpisodeStream(
     activeTorrentTrackers = stream.p2pTrackers
     activeSubtitleExtras = SubtitleRequestExtras.from(stream.behaviorHints)
     applyEpisodeStreamMetadata(stream, episode, resume)
+}
+
+/**
+ * The viewer said one source is not working: its release is remembered as failed in the same
+ * memory the automatic retry writes, so the sheet moves it below releases that have not failed,
+ * and the player tries the next source at the same position and progress. The reported source and
+ * the rest of the list stay as they are.
+ */
+internal fun PlayerScreenRuntime.reportSourceNotWorking(stream: StreamItem) {
+    val activeProfileId = ProfileRepository.activeProfileId
+    val streams = sourceStreamsState.visibleGroups.flatMap { group -> group.streams }
+    stream.releaseIdentityKey()?.let { releaseKey ->
+        StreamReleaseFailureMemory.recordFailure(
+            profileId = activeProfileId,
+            releaseKey = releaseKey,
+        )
+    }
+    DebridSettingsRepository.ensureLoaded()
+    val debridEnabled = DebridSettingsRepository.uiState.value.canResolvePlayableLinks
+    val next = nextSourceAfterBrokenStream(
+        streams = streams,
+        broken = stream,
+        failedReleaseKeys = StreamReleaseFailureMemory.restedReleaseKeys(activeProfileId),
+        selectable = { candidate -> candidate.isSelectableForPlayback(debridEnabled) },
+    )
+    showSourcesPanel = false
+    controlsVisible = true
+    if (next == null) {
+        scope.launch {
+            NuvioToastController.show(getString(Res.string.player_source_not_working_no_alternative))
+        }
+        return
+    }
+    scope.launch {
+        NuvioToastController.show(getString(Res.string.player_source_not_working_recorded))
+    }
+    switchToSource(next)
 }
 
 internal fun PlayerScreenRuntime.switchToSource(

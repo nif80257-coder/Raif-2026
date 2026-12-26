@@ -287,6 +287,10 @@ object ProfileRepository {
         profileSwitchPause(paced)
         switchProfileStep("release notifications") { EpisodeReleaseNotificationsRepository.onProfileChanged() }
         profileSwitchPause(paced)
+        switchProfileStep("upcoming episodes") {
+            com.nuvio.app.features.notifications.UpcomingEpisodesRepository.onProfileChanged()
+        }
+        profileSwitchPause(paced)
         switchProfileStep("tmdb") { TmdbSettingsRepository.onProfileChanged() }
         profileSwitchPause(paced)
         switchProfileStep("mdblist") { MdbListSettingsRepository.onProfileChanged() }

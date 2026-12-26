@@ -51,6 +51,7 @@ internal fun PlayerStreamList(
     ),
     currentStream: PlayerCurrentStream? = null,
     currentLabel: String? = null,
+    onStreamNotWorking: ((StreamItem) -> Unit)? = null,
 ) {
     val debridSettings by remember {
         DebridSettingsRepository.ensureLoaded()
@@ -158,6 +159,7 @@ internal fun PlayerStreamList(
                                     isCurrent = index == currentStreamIndex,
                                     currentLabel = currentLabel,
                                     onClick = { onStreamSelected(stream) },
+                                    onNotWorking = onStreamNotWorking?.let { report -> { report(stream) } },
                                 )
                             }
                             if (streamsUiState.isAnyLoading) {

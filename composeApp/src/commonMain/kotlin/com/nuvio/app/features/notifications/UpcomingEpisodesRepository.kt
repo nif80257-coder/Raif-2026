@@ -2,6 +2,7 @@ package com.nuvio.app.features.notifications
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.concurrent.runCatchingCancellable
+import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.library.LibraryItem
@@ -21,6 +22,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.concurrent.Volatile
 
 internal data class UpcomingEpisode(
     val series: LibraryItem,
@@ -44,6 +46,9 @@ internal data class UpcomingEpisodesUiState(
 internal object UpcomingEpisodesRepository {
     private const val metadataFetchConcurrency = 4
 
+    /** How long the Library's bell waits before it asks the followed shows again. */
+    private const val BadgeRefreshIntervalMs = 15 * 60 * 1000L
+
     private val log = Logger.withTag("UpcomingEpisodes")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val refreshMutex = Mutex()
@@ -51,15 +56,79 @@ internal object UpcomingEpisodesRepository {
     private val _uiState = MutableStateFlow(UpcomingEpisodesUiState())
     val uiState: StateFlow<UpcomingEpisodesUiState> = _uiState.asStateFlow()
 
+    private val _newEpisodesCount = MutableStateFlow(0)
+    val newEpisodesCount: StateFlow<Int> = _newEpisodesCount.asStateFlow()
+
+    @Volatile
+    private var hasLoaded = false
+    @Volatile
+    private var seenReleaseDate: String? = null
+    @Volatile
+    private var lastRefreshEpochMs = 0L
+
+    fun ensureLoaded() {
+        if (hasLoaded) return
+        hasLoaded = true
+        seenReleaseDate = UpcomingEpisodesSeenStorage.loadSeenReleaseDate()
+    }
+
+    fun onProfileChanged() {
+        resetInMemoryState()
+    }
+
+    fun clearLocalState() {
+        resetInMemoryState()
+        UpcomingEpisodesSeenStorage.saveSeenReleaseDate(null)
+    }
+
+    private fun resetInMemoryState() {
+        hasLoaded = false
+        seenReleaseDate = null
+        lastRefreshEpochMs = 0L
+        _uiState.value = UpcomingEpisodesUiState()
+        _newEpisodesCount.value = 0
+        ensureLoaded()
+    }
+
+    /**
+     * The badge check the Library header asks for: refreshes followed shows at most once per
+     * [BadgeRefreshIntervalMs], so opening the library does not fetch every show's metadata again
+     * on each visit.
+     */
+    fun refreshForBadge() {
+        ensureLoaded()
+        val now = EpisodeReleaseDatePlatform.nowEpochMs()
+        if (lastRefreshEpochMs > 0L && now - lastRefreshEpochMs < BadgeRefreshIntervalMs) return
+        refresh()
+    }
+
+    /**
+     * Records that the viewer has now seen the episodes on the Upcoming screen: a later refresh
+     * counts only episodes releasing after the newest date shown, and the bell badge clears.
+     */
+    fun markSeen(items: List<UpcomingEpisode> = _uiState.value.items) {
+        ensureLoaded()
+        val newest = newestUpcomingReleaseDateIso(items)
+        val previous = seenReleaseDate
+        if (newest != null && (previous == null || newest > previous)) {
+            seenReleaseDate = newest
+            UpcomingEpisodesSeenStorage.saveSeenReleaseDate(newest)
+        }
+        _newEpisodesCount.value = 0
+    }
+
     fun refresh() {
+        ensureLoaded()
         scope.launch {
             refreshMutex.withLock {
+                lastRefreshEpochMs = EpisodeReleaseDatePlatform.nowEpochMs()
                 _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
                 LibraryRepository.ensureLoaded()
                 val followedShows = LibraryRepository.uiState.value.items
                     .filter { item -> isSeriesLibraryType(item.type) }
                 if (followedShows.isEmpty()) {
                     _uiState.value = UpcomingEpisodesUiState(isLoading = false)
+                    _newEpisodesCount.value = 0
                 } else {
                     AddonRepository.initialize()
                     withTimeoutOrNull(10_000L) {
@@ -78,10 +147,12 @@ internal object UpcomingEpisodesRepository {
                         }
                         .awaitAll()
                         .flatten()
+                    val sortedEpisodes = sortedUpcomingEpisodes(episodes)
                     _uiState.value = UpcomingEpisodesUiState(
                         isLoading = false,
-                        items = sortedUpcomingEpisodes(episodes),
+                        items = sortedEpisodes,
                     )
+                    _newEpisodesCount.value = newUpcomingEpisodeCount(sortedEpisodes, seenReleaseDate)
                 }
             }
         }
@@ -131,3 +202,28 @@ internal fun groupUpcomingEpisodesByDate(
     sortedUpcomingEpisodes(items)
         .groupBy { episode -> episode.releaseDateIso }
         .toList()
+
+/** The top of the bell badge; more new episodes than this show as 99. */
+internal const val MaxUpcomingNewEpisodesBadge = 99
+
+/**
+ * How many upcoming episodes were added since the viewer last saw the Upcoming screen: those
+ * releasing after the newest release date that was shown then. Before the first visit there is no
+ * date to compare with, so every listed episode counts as new. The badge never shows more than
+ * [MaxUpcomingNewEpisodesBadge].
+ */
+internal fun newUpcomingEpisodeCount(
+    items: List<UpcomingEpisode>,
+    seenReleaseDateIso: String?,
+): Int {
+    val unseen = if (seenReleaseDateIso == null) {
+        items
+    } else {
+        items.filter { it.releaseDateIso > seenReleaseDateIso }
+    }
+    return unseen.size.coerceAtMost(MaxUpcomingNewEpisodesBadge)
+}
+
+/** The newest release date among the episodes on the screen, or null when there are none. */
+internal fun newestUpcomingReleaseDateIso(items: List<UpcomingEpisode>): String? =
+    items.maxOfOrNull { it.releaseDateIso }

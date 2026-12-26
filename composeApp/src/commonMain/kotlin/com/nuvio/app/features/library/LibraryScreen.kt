@@ -29,7 +29,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -91,7 +90,9 @@ import com.nuvio.app.features.servers.ServerRepository
 import com.nuvio.app.features.home.components.HomePosterCard
 import com.nuvio.app.features.home.components.HomeSkeletonRow
 import com.nuvio.app.features.home.components.posterGridColumnCountForWidth
+import com.nuvio.app.features.notifications.UpcomingEpisodesRepository
 import com.nuvio.app.features.notifications.UpcomingEpisodesScreen
+import com.nuvio.app.features.notifications.isSeriesLibraryType
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.tracking.TrackingRefreshIntent
 import com.nuvio.app.features.watched.WatchedRepository
@@ -275,6 +276,16 @@ fun LibraryScreen(
         if (sourceMode == LibraryViewMode.Servers) serverShelves = loadServerShelves()
     }
 
+    // The bell's badge comes from a refresh of the followed shows; it runs when the saved library
+    // is on screen and is throttled by the repository so visiting the tab does not re-fetch every show.
+    ScreenActivityEffect(sourceMode, uiState.isLoaded, uiState.items.size) { screenActive ->
+        if (!screenActive || sourceMode != LibraryViewMode.Saved || !uiState.isLoaded) {
+            return@ScreenActivityEffect
+        }
+        if (uiState.items.none { item -> isSeriesLibraryType(item.type) }) return@ScreenActivityEffect
+        UpcomingEpisodesRepository.refreshForBadge()
+    }
+
     ScreenActivityEffect(sourceMode, cloudSettings.cloudLibraryEnabled, cloudSettings.providerApiKeys) { screenActive ->
         if (screenActive && sourceMode == LibraryViewMode.Cloud) {
             CloudLibraryRepository.ensureLoaded()
@@ -345,13 +356,7 @@ fun LibraryScreen(
                             modifier = Modifier.padding(horizontal = 16.dp),
                             actions = {
                                 if (sourceMode == LibraryViewMode.Saved) {
-                                    IconButton(onClick = { showUpcoming = true }) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Notifications,
-                                            contentDescription = stringResource(Res.string.upcoming_episodes_title),
-                                            tint = MaterialTheme.nuvio.colors.textSecondary,
-                                        )
-                                    }
+                                    LibraryUpcomingButton(onClick = { showUpcoming = true })
                                     if (onFavoritesClick != null) {
                                         IconButton(onClick = onFavoritesClick) {
                                             Icon(

@@ -741,9 +741,11 @@
     <string name="downloads_bulk_pause_all">Pause all</string>
     <string name="downloads_bulk_pause_all_with_paused">Pause all · %1$d paused</string>
     <string name="downloads_bulk_resume_all">Resume all · %1$d paused</string>
+    <string name="downloads_share_file">Share file</string>
     <string name="upcoming_episodes_title">Upcoming episodes</string>
     <string name="upcoming_episodes_empty">No upcoming episodes for your followed shows.</string>
     <string name="upcoming_episodes_alerts_description">Episode release notifications for %1$s</string>
+    <string name="upcoming_episodes_new_badge">New episodes: %1$d</string>
     <string name="episodes_cd_watched">Watched</string>
     <string name="episodes_unavailable">Unavailable</string>
     <string name="episodes_season">Season %1$d</string>
@@ -2517,6 +2519,9 @@
     <string name="player_torrent_loading_status">%1$s downloaded · %2$s · %3$s</string>
     <string name="player_error_failed_start_torrent">Failed to start torrent: %1$s</string>
     <string name="player_error_torrent">Torrent error: %1$s</string>
+    <string name="player_source_not_working">Not working</string>
+    <string name="player_source_not_working_recorded">Marked as not working. Trying the next source.</string>
+    <string name="player_source_not_working_no_alternative">Marked as not working. No other source to try.</string>
     <!-- Person & TMDB entity detail (pass7) -->
     <string name="person_detail_born">Born</string>
     <string name="person_detail_place_of_birth">Place of birth</string>

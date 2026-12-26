@@ -50,6 +50,11 @@ internal fun UpcomingEpisodesScreen(
         EpisodeReleaseNotificationsRepository.ensureLoaded()
         UpcomingEpisodesRepository.refresh()
     }
+    LaunchedEffect(uiState.isLoading, uiState.items) {
+        if (!uiState.isLoading) {
+            UpcomingEpisodesRepository.markSeen(uiState.items)
+        }
+    }
     val groups = remember(uiState.items) { groupUpcomingEpisodesByDate(uiState.items) }
 
     NuvioScreen {

@@ -3,6 +3,7 @@ package com.nuvio.app.features.notifications
 import com.nuvio.app.features.library.LibraryItem
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class UpcomingEpisodesTest {
     private fun show(id: String, name: String) = LibraryItem(
@@ -57,5 +58,31 @@ class UpcomingEpisodesTest {
 
         assertEquals(listOf("2027-01-01", "2027-01-05"), groups.map { (date, _) -> date })
         assertEquals(listOf(1, 2), groups.flatMap { (_, items) -> items }.map { it.episodeNumber })
+    }
+
+    @Test
+    fun newEpisodesAreThoseReleasingAfterTheNewestSeenDate() {
+        val show = show("tt1", "Alpha")
+        val items = listOf(
+            episode(show, 1, 1, "2027-01-01"),
+            episode(show, 1, 2, "2027-01-05"),
+            episode(show, 1, 3, "2027-01-09"),
+        )
+
+        assertEquals(2, newUpcomingEpisodeCount(items, "2027-01-01"))
+        assertEquals(0, newUpcomingEpisodeCount(items, "2027-01-09"))
+        assertEquals(3, newUpcomingEpisodeCount(items, seenReleaseDateIso = null))
+        assertEquals("2027-01-09", newestUpcomingReleaseDateIso(items))
+        assertNull(newestUpcomingReleaseDateIso(emptyList()))
+    }
+
+    @Test
+    fun theNewEpisodeCountStopsAtTheBadgeLimit() {
+        val show = show("tt1", "Alpha")
+        val items = (1..120).map { index ->
+            episode(show, 1, index, "2027-02-01")
+        }
+
+        assertEquals(MaxUpcomingNewEpisodesBadge, newUpcomingEpisodeCount(items, "2027-01-01"))
     }
 }

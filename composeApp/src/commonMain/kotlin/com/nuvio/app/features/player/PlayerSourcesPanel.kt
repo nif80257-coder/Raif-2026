@@ -32,6 +32,7 @@ fun PlayerSourcesPanel(
     currentStream: PlayerCurrentStream?,
     onFilterSelected: (String?) -> Unit,
     onStreamSelected: (StreamItem) -> Unit,
+    onStreamNotWorking: (StreamItem) -> Unit,
     onReload: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
@@ -94,6 +95,7 @@ fun PlayerSourcesPanel(
                 modifier = Modifier.weight(1f),
                 currentStream = currentStream,
                 currentLabel = stringResource(Res.string.compose_player_playing),
+                onStreamNotWorking = onStreamNotWorking,
             )
         }
     }

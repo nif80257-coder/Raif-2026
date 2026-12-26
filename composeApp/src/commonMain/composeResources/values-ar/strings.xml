@@ -736,9 +736,11 @@
     <string name="downloads_bulk_pause_all">إيقاف الكل مؤقتًا</string>
     <string name="downloads_bulk_pause_all_with_paused">إيقاف الكل مؤقتًا · %1$d متوقف</string>
     <string name="downloads_bulk_resume_all">استئناف الكل · %1$d متوقف</string>
+    <string name="downloads_share_file">مشاركة الملف</string>
     <string name="upcoming_episodes_title">الحلقات القادمة</string>
     <string name="upcoming_episodes_empty">لا توجد حلقات قادمة لمسلسلاتك المتابعة.</string>
     <string name="upcoming_episodes_alerts_description">إشعارات إصدار الحلقات لـ%1$s</string>
+    <string name="upcoming_episodes_new_badge">حلقات جديدة: %1$d</string>
     <string name="episodes_cd_watched">تمت المشاهدة</string>
     <string name="episodes_unavailable">غير متاح</string>
     <string name="episodes_season">الموسم %1$d</string>
@@ -2480,6 +2482,9 @@
     <string name="player_torrent_loading_status">تم تنزيل %1$s · %2$s · %3$s</string>
     <string name="player_error_failed_start_torrent">تعذر بدء ملف التورنت %1$s</string>
     <string name="player_error_torrent">خطأ في التورنت: %1$s</string>
+    <string name="player_source_not_working">لا يعمل</string>
+    <string name="player_source_not_working_recorded">تم تسجيل أن المصدر لا يعمل. جارٍ تجربة المصدر التالي.</string>
+    <string name="player_source_not_working_no_alternative">تم تسجيل أن المصدر لا يعمل. لا يوجد مصدر آخر لتجربته.</string>
     <string name="person_detail_born">الميلاد</string>
     <string name="person_detail_place_of_birth">مكان الميلاد</string>
     <string name="person_detail_credits">طاقم العمل</string>
