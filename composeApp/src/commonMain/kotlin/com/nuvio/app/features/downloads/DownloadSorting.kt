@@ -1,7 +1,7 @@
 package com.nuvio.app.features.downloads
 
 /** How completed downloads are ordered in the Downloads list; the choice is remembered per profile. */
-internal enum class DownloadSortOption {
+enum class DownloadSortOption {
     NewestFirst,
     OldestFirst,
     TitleAZ,
