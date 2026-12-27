@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -51,6 +52,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.i18n.localizedByteUnit
 import com.nuvio.app.core.share.PlatformShare
+import com.nuvio.app.core.ui.Menu
+import com.nuvio.app.core.ui.MenuItem
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.NuvioScreenHeader
 import com.nuvio.app.core.ui.NuvioStatusModal
@@ -75,6 +78,9 @@ fun DownloadsScreen(
     val wifiOnlyEnabled by remember {
         DownloadsRepository.wifiOnlyEnabled
     }.collectAsStateWithLifecycle()
+    val sortOption by remember {
+        DownloadsRepository.downloadSortOrder
+    }.collectAsStateWithLifecycle()
     val watchedUiState by remember {
         WatchedRepository.ensureLoaded()
         WatchedRepository.uiState
@@ -90,6 +96,7 @@ fun DownloadsScreen(
     var searchQuery by remember { mutableStateOf("") }
     var downloadPendingDeletionId by rememberSaveable { mutableStateOf<String?>(null) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showSortMenu by remember { mutableStateOf(false) }
     var showCleanupSheet by rememberSaveable { mutableStateOf(false) }
     var cleanupPendingIds by remember { mutableStateOf<List<String>?>(null) }
     var freeSpaceBytes by remember { mutableStateOf<Long?>(null) }
@@ -166,6 +173,31 @@ fun DownloadsScreen(
                         }
                     },
                     actions = {
+                        if (selectedShowId == null && uiState.completedItems.isNotEmpty()) {
+                            Box {
+                                IconButton(onClick = { showSortMenu = true }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Sort,
+                                        contentDescription = stringResource(Res.string.downloads_sort_title),
+                                    )
+                                }
+                                Menu(
+                                    expanded = showSortMenu,
+                                    onDismissRequest = { showSortMenu = false },
+                                ) {
+                                    DownloadSortOption.entries.forEach { option ->
+                                        MenuItem(
+                                            text = downloadSortOptionLabel(option),
+                                            selected = option == sortOption,
+                                            onClick = {
+                                                showSortMenu = false
+                                                DownloadsRepository.setDownloadSortOrder(option)
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         IconButton(onClick = { showSettings = true }) {
                             Icon(
                                 imageVector = Icons.Rounded.Settings,
@@ -236,6 +268,7 @@ fun DownloadsScreen(
             downloadsRootContent(
                 uiState = uiState.copy(items = filteredItems),
                 isSearching = searchActive,
+                sortOption = sortOption,
                 onOpenDownload = onOpenDownload,
                 onOpenShow = { showId, title ->
                     onNavigateToShow?.invoke(showId, title) ?: run { selectedShowId = showId }
@@ -312,21 +345,27 @@ fun DownloadsScreen(
 private fun LazyListScope.downloadsRootContent(
     uiState: DownloadsUiState,
     isSearching: Boolean,
+    sortOption: DownloadSortOption,
     onOpenDownload: (DownloadItem) -> Unit,
     onOpenShow: (showId: String, title: String) -> Unit,
     onDeleteDownload: (String) -> Unit,
 ) {
     val activeItems = uiState.activeItems
-    val completedMovies = uiState.completedItems.filterNot(DownloadItem::isEpisode)
-    val completedShows = uiState.completedItems
-        .filter(DownloadItem::isEpisode)
-        .groupBy { it.parentMetaId }
-        .mapNotNull { (_, episodes) ->
-            episodes.firstOrNull()?.let { first ->
-                first to episodes
-            }
-        }
-        .sortedBy { (item, _) -> item.title.lowercase() }
+    val completedMovies = sortDownloadMovies(
+        uiState.completedItems.filterNot(DownloadItem::isEpisode),
+        sortOption,
+    )
+    val completedShows = sortDownloadShows(
+        uiState.completedItems
+            .filter(DownloadItem::isEpisode)
+            .groupBy { it.parentMetaId }
+            .mapNotNull { (_, episodes) ->
+                episodes.firstOrNull()?.let { first ->
+                    first to episodes
+                }
+            },
+        sortOption,
+    )
 
     if (activeItems.isNotEmpty()) {
         item {
@@ -652,6 +691,13 @@ private fun shareDownloadedFile(item: DownloadItem) {
     if (item.status != DownloadStatus.Completed) return
     val fileUri = DownloadsRepository.playableLocalFileUri(item) ?: return
     PlatformShare.shareFile(fileUri)
+}
+
+@Composable
+private fun downloadSortOptionLabel(option: DownloadSortOption): String = when (option) {
+    DownloadSortOption.NewestFirst -> stringResource(Res.string.downloads_sort_newest)
+    DownloadSortOption.OldestFirst -> stringResource(Res.string.downloads_sort_oldest)
+    DownloadSortOption.TitleAZ -> stringResource(Res.string.downloads_sort_title_az)
 }
 
 @Composable

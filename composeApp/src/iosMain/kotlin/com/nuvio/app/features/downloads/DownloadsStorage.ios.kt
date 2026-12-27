@@ -6,6 +6,7 @@ import platform.Foundation.NSUserDefaults
 internal actual object DownloadsStorage {
     private const val payloadKey = "downloads_payload"
     private const val wifiOnlyKey = "downloads_wifi_only"
+    private const val sortOrderKey = "downloads_sort_order"
 
     actual fun loadPayload(): String? =
         NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(payloadKey))
@@ -26,5 +27,12 @@ internal actual object DownloadsStorage {
             if (enabled) "1" else "0",
             forKey = ProfileScopedKey.of(wifiOnlyKey),
         )
+    }
+
+    actual fun loadSortOrder(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(sortOrderKey))
+
+    actual fun saveSortOrder(value: String) {
+        NSUserDefaults.standardUserDefaults.setObject(value, forKey = ProfileScopedKey.of(sortOrderKey))
     }
 }

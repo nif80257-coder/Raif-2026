@@ -52,6 +52,7 @@ internal actual object PlatformLocalAccountDataCleaner {
         "stream_badge_placement",
         "debrid_stream_badge_rules",
         "p2p_enabled",
+        "downloads_sort_order",
         "enable_upload",
         "hide_torrent_stats",
         "mdblist_enabled",

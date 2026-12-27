@@ -5,4 +5,6 @@ internal expect object DownloadsStorage {
     fun savePayload(payload: String)
     fun loadWifiOnlyEnabled(): Boolean?
     fun saveWifiOnlyEnabled(enabled: Boolean)
+    fun loadSortOrder(): String?
+    fun saveSortOrder(value: String)
 }

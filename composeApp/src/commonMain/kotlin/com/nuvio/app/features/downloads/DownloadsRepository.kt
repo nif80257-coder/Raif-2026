@@ -50,6 +50,9 @@ object DownloadsRepository {
     private val _wifiOnlyEnabled = MutableStateFlow(false)
     val wifiOnlyEnabled: StateFlow<Boolean> = _wifiOnlyEnabled.asStateFlow()
 
+    private val _downloadSortOrder = MutableStateFlow(DownloadSortOption.NewestFirst)
+    val downloadSortOrder: StateFlow<DownloadSortOption> = _downloadSortOrder.asStateFlow()
+
     private val networkScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var networkMonitorStarted = false
 
@@ -74,6 +77,8 @@ object DownloadsRepository {
         _hasUnseenCompleted.value = false
         _wifiOnlyEnabled.value = false
         DownloadsStorage.saveWifiOnlyEnabled(false)
+        _downloadSortOrder.value = DownloadSortOption.NewestFirst
+        DownloadsStorage.saveSortOrder(DownloadSortOption.NewestFirst.name)
         _uiState.value = DownloadsUiState()
         notifyLiveStatusPlatform()
     }
@@ -372,6 +377,14 @@ object DownloadsRepository {
         }
     }
 
+    /** The order completed downloads are shown in; the active section keeps its own order. */
+    fun setDownloadSortOrder(option: DownloadSortOption) {
+        ensureLoaded()
+        if (_downloadSortOrder.value == option) return
+        _downloadSortOrder.value = option
+        DownloadsStorage.saveSortOrder(option.name)
+    }
+
     /**
      * Restarts a failed download on a **fresh** link.
      *
@@ -487,6 +500,9 @@ object DownloadsRepository {
         hasLoaded = true
         _wifiOnlyEnabled.value = DownloadsStorage.loadWifiOnlyEnabled() == true
         if (_wifiOnlyEnabled.value) ensureNetworkMonitorStarted()
+        _downloadSortOrder.value = DownloadsStorage.loadSortOrder()
+            ?.let { stored -> DownloadSortOption.entries.firstOrNull { it.name == stored } }
+            ?: DownloadSortOption.NewestFirst
         val payload = DownloadsStorage.loadPayload().orEmpty().trim()
         if (payload.isEmpty()) {
             _uiState.value = DownloadsUiState()
