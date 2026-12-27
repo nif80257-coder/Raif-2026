@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.format.formatReleaseDateForDisplay
+import com.nuvio.app.core.ui.Chip
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.NuvioScreenHeader
@@ -36,6 +37,8 @@ import nuvio.composeapp.generated.resources.compose_player_episode_code_full
 import nuvio.composeapp.generated.resources.upcoming_episodes_alerts_description
 import nuvio.composeapp.generated.resources.upcoming_episodes_empty
 import nuvio.composeapp.generated.resources.upcoming_episodes_title
+import nuvio.composeapp.generated.resources.upcoming_grouping_date
+import nuvio.composeapp.generated.resources.upcoming_grouping_show
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -44,6 +47,7 @@ internal fun UpcomingEpisodesScreen(
     onOpenSeries: (LibraryItem) -> Unit,
 ) {
     val uiState by UpcomingEpisodesRepository.uiState.collectAsStateWithLifecycle()
+    val grouping by UpcomingEpisodesRepository.grouping.collectAsStateWithLifecycle()
     val followedShowAlerts by EpisodeReleaseNotificationsRepository.followedShowAlerts
         .collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
@@ -55,17 +59,28 @@ internal fun UpcomingEpisodesScreen(
             UpcomingEpisodesRepository.markSeen(uiState.items)
         }
     }
-    val groups = remember(uiState.items) { groupUpcomingEpisodesByDate(uiState.items) }
+    val dateGroups = remember(uiState.items) { groupUpcomingEpisodesByDate(uiState.items) }
+    val showGroups = remember(uiState.items) { groupUpcomingEpisodesByShow(uiState.items) }
+    val hasEpisodes = uiState.items.isNotEmpty()
 
     NuvioScreen {
         stickyHeader {
-            NuvioScreenHeader(
-                title = stringResource(Res.string.upcoming_episodes_title),
-                onBack = onBack,
-            )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                NuvioScreenHeader(
+                    title = stringResource(Res.string.upcoming_episodes_title),
+                    onBack = onBack,
+                )
+                if (hasEpisodes) {
+                    UpcomingGroupingSwitch(
+                        grouping = grouping,
+                        onGroupingChange = UpcomingEpisodesRepository::setGrouping,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                    )
+                }
+            }
         }
 
-        if (uiState.isLoading && uiState.items.isEmpty()) {
+        if (uiState.isLoading && !hasEpisodes) {
             item {
                 Box(
                     modifier = Modifier
@@ -76,7 +91,7 @@ internal fun UpcomingEpisodesScreen(
                     NuvioLoadingIndicator()
                 }
             }
-        } else if (groups.isEmpty()) {
+        } else if (!hasEpisodes) {
             item {
                 Box(
                     modifier = Modifier
@@ -92,37 +107,111 @@ internal fun UpcomingEpisodesScreen(
                 }
             }
         } else {
-            groups.forEach { (dateIso, episodes) ->
-                item(key = "upcoming-date:$dateIso") {
-                    Text(
-                        text = formatReleaseDateForDisplay(dateIso),
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.nuvio.colors.textPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                items(
-                    items = episodes,
-                    key = { episode -> "${episode.series.type}:${episode.series.id}:${episode.episodeId}" },
-                ) { episode ->
-                    val showKey = buildTrackedShowKey(episode.series.type, episode.series.id)
-                    UpcomingEpisodeRow(
-                        episode = episode,
-                        alertsEnabled = followedShowAlerts[showKey] ?: true,
-                        onOpenSeries = { onOpenSeries(episode.series) },
-                        onAlertsChanged = { enabled ->
-                            EpisodeReleaseNotificationsRepository.setFollowedShowNotificationsEnabled(
-                                contentType = episode.series.type,
-                                contentId = episode.series.id,
-                                enabled = enabled,
+            when (grouping) {
+                UpcomingEpisodeGrouping.DATE -> {
+                    dateGroups.forEach { (dateIso, episodes) ->
+                        item(key = "upcoming-date:$dateIso") {
+                            UpcomingGroupHeader(
+                                title = formatReleaseDateForDisplay(dateIso),
                             )
-                        },
-                    )
+                        }
+                        items(
+                            items = episodes,
+                            key = { episode -> "${episode.series.type}:${episode.series.id}:${episode.episodeId}" },
+                        ) { episode ->
+                            UpcomingEpisodeAlertRow(
+                                episode = episode,
+                                alertsEnabled = followedShowAlerts[
+                                    buildTrackedShowKey(episode.series.type, episode.series.id)
+                                ] ?: true,
+                                onOpenSeries = { onOpenSeries(episode.series) },
+                            )
+                        }
+                    }
+                }
+
+                UpcomingEpisodeGrouping.SHOW -> {
+                    showGroups.forEach { group ->
+                        item(key = "upcoming-show:${group.series.type}:${group.series.id}") {
+                            UpcomingGroupHeader(title = group.series.name)
+                        }
+                        items(
+                            items = group.episodes,
+                            key = { episode -> "${episode.series.type}:${episode.series.id}:${episode.episodeId}" },
+                        ) { episode ->
+                            UpcomingEpisodeAlertRow(
+                                episode = episode,
+                                alertsEnabled = followedShowAlerts[
+                                    buildTrackedShowKey(episode.series.type, episode.series.id)
+                                ] ?: true,
+                                onOpenSeries = { onOpenSeries(episode.series) },
+                                showSeriesName = false,
+                            )
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun UpcomingGroupingSwitch(
+    grouping: UpcomingEpisodeGrouping,
+    onGroupingChange: (UpcomingEpisodeGrouping) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Chip(
+            label = stringResource(Res.string.upcoming_grouping_date),
+            selected = grouping == UpcomingEpisodeGrouping.DATE,
+            onClick = { onGroupingChange(UpcomingEpisodeGrouping.DATE) },
+        )
+        Chip(
+            label = stringResource(Res.string.upcoming_grouping_show),
+            selected = grouping == UpcomingEpisodeGrouping.SHOW,
+            onClick = { onGroupingChange(UpcomingEpisodeGrouping.SHOW) },
+        )
+    }
+}
+
+@Composable
+private fun UpcomingGroupHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = title,
+        modifier = modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.nuvio.colors.textPrimary,
+        fontWeight = FontWeight.SemiBold,
+    )
+}
+
+@Composable
+private fun UpcomingEpisodeAlertRow(
+    episode: UpcomingEpisode,
+    alertsEnabled: Boolean,
+    onOpenSeries: () -> Unit,
+    showSeriesName: Boolean = true,
+) {
+    UpcomingEpisodeRow(
+        episode = episode,
+        alertsEnabled = alertsEnabled,
+        onOpenSeries = onOpenSeries,
+        onAlertsChanged = { enabled ->
+            EpisodeReleaseNotificationsRepository.setFollowedShowNotificationsEnabled(
+                contentType = episode.series.type,
+                contentId = episode.series.id,
+                enabled = enabled,
+            )
+        },
+        showSeriesName = showSeriesName,
+    )
 }
 
 @Composable
@@ -131,6 +220,7 @@ private fun UpcomingEpisodeRow(
     alertsEnabled: Boolean,
     onOpenSeries: () -> Unit,
     onAlertsChanged: (Boolean) -> Unit,
+    showSeriesName: Boolean = true,
 ) {
     val episodeCode = if (episode.seasonNumber != null && episode.episodeNumber != null) {
         stringResource(
@@ -142,6 +232,12 @@ private fun UpcomingEpisodeRow(
         null
     }
     val episodeLabel = listOfNotNull(episodeCode, episode.episodeTitle).joinToString(" • ")
+    val primaryText = if (showSeriesName) {
+        episode.series.name
+    } else {
+        episodeLabel.ifBlank { episode.series.name }
+    }
+    val secondaryText = if (showSeriesName) episodeLabel else ""
     val alertsDescription = stringResource(
         Res.string.upcoming_episodes_alerts_description,
         episode.series.name,
@@ -171,16 +267,16 @@ private fun UpcomingEpisodeRow(
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Text(
-                    text = episode.series.name,
+                    text = primaryText,
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.nuvio.colors.textPrimary,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    maxLines = if (showSeriesName) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (episodeLabel.isNotBlank()) {
+                if (secondaryText.isNotBlank()) {
                     Text(
-                        text = episodeLabel,
+                        text = secondaryText,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.nuvio.colors.textSecondary,
                         maxLines = 2,

@@ -85,4 +85,45 @@ class UpcomingEpisodesTest {
 
         assertEquals(MaxUpcomingNewEpisodesBadge, newUpcomingEpisodeCount(items, "2027-01-01"))
     }
+
+    @Test
+    fun episodesAreGroupedOncePerShowSoonestFirst() {
+        val alpha = show("tt1", "Alpha")
+        val beta = show("tt2", "Beta")
+        val groups = groupUpcomingEpisodesByShow(
+            listOf(
+                episode(beta, 1, 2, "2027-01-04"),
+                episode(alpha, 1, 2, "2027-01-05"),
+                episode(alpha, 1, 1, "2027-01-02"),
+                episode(beta, 1, 1, "2027-01-03"),
+            ),
+        )
+
+        assertEquals(listOf("Alpha", "Beta"), groups.map { it.series.name })
+        assertEquals(listOf("2027-01-02", "2027-01-05"), groups[0].episodes.map { it.releaseDateIso })
+        assertEquals(listOf("2027-01-03", "2027-01-04"), groups[1].episodes.map { it.releaseDateIso })
+        assertEquals(4, groups.sumOf { it.episodes.size })
+    }
+
+    @Test
+    fun showsStartingOnTheSameDayAreOrderedByName() {
+        val zeta = show("tt3", "Zeta")
+        val alpha = show("tt1", "Alpha")
+        val groups = groupUpcomingEpisodesByShow(
+            listOf(
+                episode(zeta, 1, 1, "2027-01-02"),
+                episode(alpha, 1, 1, "2027-01-02"),
+            ),
+        )
+
+        assertEquals(listOf("Alpha", "Zeta"), groups.map { it.series.name })
+    }
+
+    @Test
+    fun theStoredGroupingFallsBackToNearestFirst() {
+        assertEquals(UpcomingEpisodeGrouping.SHOW, upcomingEpisodeGroupingFromStored("show"))
+        assertEquals(UpcomingEpisodeGrouping.DATE, upcomingEpisodeGroupingFromStored("date"))
+        assertEquals(UpcomingEpisodeGrouping.DATE, upcomingEpisodeGroupingFromStored(null))
+        assertEquals(UpcomingEpisodeGrouping.DATE, upcomingEpisodeGroupingFromStored("unknown"))
+    }
 }

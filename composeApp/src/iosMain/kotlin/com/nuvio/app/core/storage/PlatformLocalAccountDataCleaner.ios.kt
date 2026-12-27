@@ -34,6 +34,7 @@ internal actual object PlatformLocalAccountDataCleaner {
         "episode_release_notifications_payload",
         "episode_release_notification_scheduled_ids",
         "upcoming_episodes_seen_release_date",
+        "upcoming_episodes_grouping",
         "selected_theme",
         "amoled_enabled",
         "show_loading_overlay",

@@ -59,6 +59,9 @@ internal object UpcomingEpisodesRepository {
     private val _newEpisodesCount = MutableStateFlow(0)
     val newEpisodesCount: StateFlow<Int> = _newEpisodesCount.asStateFlow()
 
+    private val _grouping = MutableStateFlow(UpcomingEpisodeGrouping.DATE)
+    val grouping: StateFlow<UpcomingEpisodeGrouping> = _grouping.asStateFlow()
+
     @Volatile
     private var hasLoaded = false
     @Volatile
@@ -70,6 +73,7 @@ internal object UpcomingEpisodesRepository {
         if (hasLoaded) return
         hasLoaded = true
         seenReleaseDate = UpcomingEpisodesSeenStorage.loadSeenReleaseDate()
+        _grouping.value = upcomingEpisodeGroupingFromStored(UpcomingEpisodesGroupingStorage.loadGrouping())
     }
 
     fun onProfileChanged() {
@@ -79,6 +83,7 @@ internal object UpcomingEpisodesRepository {
     fun clearLocalState() {
         resetInMemoryState()
         UpcomingEpisodesSeenStorage.saveSeenReleaseDate(null)
+        UpcomingEpisodesGroupingStorage.saveGrouping(null)
     }
 
     private fun resetInMemoryState() {
@@ -87,7 +92,16 @@ internal object UpcomingEpisodesRepository {
         lastRefreshEpochMs = 0L
         _uiState.value = UpcomingEpisodesUiState()
         _newEpisodesCount.value = 0
+        _grouping.value = UpcomingEpisodeGrouping.DATE
         ensureLoaded()
+    }
+
+    /** Remembers how the viewer chose to arrange the Upcoming screen, for this profile. */
+    fun setGrouping(grouping: UpcomingEpisodeGrouping) {
+        ensureLoaded()
+        if (_grouping.value == grouping) return
+        _grouping.value = grouping
+        UpcomingEpisodesGroupingStorage.saveGrouping(grouping.storedValue)
     }
 
     /**

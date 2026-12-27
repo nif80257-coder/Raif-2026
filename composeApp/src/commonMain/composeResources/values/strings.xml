@@ -753,6 +753,8 @@
     <string name="upcoming_episodes_empty">No upcoming episodes for your followed shows.</string>
     <string name="upcoming_episodes_alerts_description">Episode release notifications for %1$s</string>
     <string name="upcoming_episodes_new_badge">New episodes: %1$d</string>
+    <string name="upcoming_grouping_date">Nearest first</string>
+    <string name="upcoming_grouping_show">By show</string>
     <string name="episodes_cd_watched">Watched</string>
     <string name="episodes_unavailable">Unavailable</string>
     <string name="episodes_season">Season %1$d</string>

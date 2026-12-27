@@ -748,6 +748,8 @@
     <string name="upcoming_episodes_empty">لا توجد حلقات قادمة لمسلسلاتك المتابعة.</string>
     <string name="upcoming_episodes_alerts_description">إشعارات إصدار الحلقات لـ%1$s</string>
     <string name="upcoming_episodes_new_badge">حلقات جديدة: %1$d</string>
+    <string name="upcoming_grouping_date">الأقرب أولًا</string>
+    <string name="upcoming_grouping_show">حسب المسلسل</string>
     <string name="episodes_cd_watched">تمت المشاهدة</string>
     <string name="episodes_unavailable">غير متاح</string>
     <string name="episodes_season">الموسم %1$d</string>
