@@ -400,6 +400,8 @@
     <string name="collections_new">New Collection</string>
     <string name="collections_pinned">Pinned</string>
     <string name="collections_tab_all">All</string>
+    <string name="collections_search_placeholder">Search titles</string>
+    <string name="collections_search_no_results">No items match your search</string>
     <string name="collections_your_collections">Your Collections</string>
     <string name="compose_about_made_with">Made with ❤️ by Tapframe and friends</string>
     <string name="compose_about_version_format">Version %1$s (%2$s)</string>

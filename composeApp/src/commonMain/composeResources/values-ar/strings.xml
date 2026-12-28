@@ -399,6 +399,8 @@
     <string name="collections_new">مجموعة جديدة</string>
     <string name="collections_pinned">مثبّتة</string>
     <string name="collections_tab_all">الكل</string>
+    <string name="collections_search_placeholder">ابحث عن عنوان</string>
+    <string name="collections_search_no_results">لا توجد عناصر تطابق بحثك</string>
     <string name="collections_your_collections">مجموعاتك</string>
     <string name="compose_about_made_with">صنع بكل ❤️ بواسطة Tapframe والأصدقاء</string>
     <string name="compose_about_version_format">الإصدار %1$s (%2$s)</string>
