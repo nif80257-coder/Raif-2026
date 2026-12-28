@@ -205,15 +205,17 @@ fun DetailSeriesContent(
                 Column(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    if (seasons.size == 1) {
-                        DetailSectionTitle(
-                            title = if (meta.type != "series" && seasonForContent <= 0) {
-                                stringResource(Res.string.details_videos)
-                            } else {
-                                seasonForContent.label()
-                            },
-                        )
-                    }
+                    SeasonHeaderWithWatchedAction(
+                        meta = meta,
+                        seasonNumber = seasonForContent,
+                        title = if (meta.type != "series" && seasonForContent <= 0) {
+                            stringResource(Res.string.details_videos)
+                        } else {
+                            seasonForContent.label()
+                        },
+                        watchedKeys = watchedKeys,
+                        progressByVideoId = progressByVideoId,
+                    )
                     val seasonEpisodes = groupedEpisodes.getValue(seasonForContent)
                     if (episodeCardStyle == MetaEpisodeCardStyle.Horizontal) {
                         EpisodeHorizontalRow(
@@ -281,6 +283,8 @@ internal fun DetailSeriesListHeader(
     seasons: List<Int>,
     currentSeason: Int,
     horizontalScrollPadding: Dp,
+    watchedKeys: Set<String>,
+    progressByVideoId: Map<String, WatchProgressEntry>,
     onSeasonSelect: (Int) -> Unit,
     onSeasonLongPress: ((Int) -> Unit)?,
     modifier: Modifier = Modifier,
@@ -298,15 +302,17 @@ internal fun DetailSeriesListHeader(
                 onSelect = onSeasonSelect,
                 onLongPress = onSeasonLongPress,
             )
-            if (seasons.size == 1) {
-                DetailSectionTitle(
-                    title = if (meta.type != "series" && currentSeason <= 0) {
-                        stringResource(Res.string.details_videos)
-                    } else {
-                        currentSeason.label()
-                    },
-                )
-            }
+            SeasonHeaderWithWatchedAction(
+                meta = meta,
+                seasonNumber = currentSeason,
+                title = if (meta.type != "series" && currentSeason <= 0) {
+                    stringResource(Res.string.details_videos)
+                } else {
+                    currentSeason.label()
+                },
+                watchedKeys = watchedKeys,
+                progressByVideoId = progressByVideoId,
+            )
         }
     }
 }

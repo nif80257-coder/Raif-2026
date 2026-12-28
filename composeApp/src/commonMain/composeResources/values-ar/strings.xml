@@ -1717,6 +1717,10 @@
     <string name="episode_mark_previous_seasons_watched">تحديد المواسم السابقة كمشاهد</string>
     <string name="episode_mark_unwatched">تحديد كغير مشاهد</string>
     <string name="episode_mark_watched">تحديد كمشاهد</string>
+    <string name="season_watched_confirm_title">تحديد %1$s كمُشاهد؟</string>
+    <string name="season_watched_confirm_message">سيتم تحديد جميع حلقات %1$s كمُشاهدة ومسح تقدّم التشغيل الخاص بها.</string>
+    <string name="season_unwatched_confirm_title">تحديد %1$s كغير مُشاهد؟</string>
+    <string name="season_unwatched_confirm_message">سيتم تحديد جميع حلقات %1$s كغير مُشاهدة ومسح تقدّم التشغيل الخاص بها.</string>
     <string name="home_continue_watching_up_next">التالي</string>
     <string name="home_continue_watching_watched">تمت مشاهدة %1$s</string>
     <string name="home_continue_watching_hours_minutes_left">متبقي %1$d س %2$d د</string>

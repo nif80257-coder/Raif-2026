@@ -1728,6 +1728,10 @@
     <string name="episode_mark_previous_seasons_watched">Mark previous seasons as watched</string>
     <string name="episode_mark_unwatched">Mark as unwatched</string>
     <string name="episode_mark_watched">Mark as watched</string>
+    <string name="season_watched_confirm_title">Mark %1$s as watched?</string>
+    <string name="season_watched_confirm_message">Every episode of %1$s will be marked watched and its playback progress will be cleared.</string>
+    <string name="season_unwatched_confirm_title">Mark %1$s as unwatched?</string>
+    <string name="season_unwatched_confirm_message">Every episode of %1$s will be marked unwatched and its playback progress will be cleared.</string>
     <string name="home_continue_watching_up_next">Next Up</string>
     <string name="home_continue_watching_watched">%1$s watched</string>
     <string name="home_continue_watching_hours_minutes_left">%1$dh %2$dm left</string>

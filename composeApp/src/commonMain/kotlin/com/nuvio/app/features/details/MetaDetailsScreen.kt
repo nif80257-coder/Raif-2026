@@ -2191,6 +2191,8 @@ private fun LazyListScope.configuredMetaSectionItems(
                     seasons = episodeListSeasons,
                     currentSeason = currentSeason,
                     horizontalScrollPadding = contentHorizontalPadding,
+                    watchedKeys = watchedKeys,
+                    progressByVideoId = progressByVideoId,
                     onSeasonSelect = onEpisodeListSeasonSelect,
                     onSeasonLongPress = onSeasonLongPress,
                 )
