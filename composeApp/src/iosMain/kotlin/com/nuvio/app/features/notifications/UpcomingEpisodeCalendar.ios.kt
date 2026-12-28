@@ -5,10 +5,10 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.EventKit.EKAuthorizationStatusAuthorized
 import platform.EventKit.EKAuthorizationStatusFullAccess
 import platform.EventKit.EKAuthorizationStatusNotDetermined
-import platform.EventKit.EKEntityTypeEvent
+import platform.EventKit.EKEntityType
 import platform.EventKit.EKEvent
 import platform.EventKit.EKEventStore
-import platform.EventKit.EKSpanThisEvent
+import platform.EventKit.EKSpan
 import platform.Foundation.NSCalendar
 import platform.Foundation.NSDate
 import platform.Foundation.NSDateComponents
@@ -22,21 +22,19 @@ internal actual object UpcomingEpisodeCalendarPlatform {
         title: String,
         releaseDateIso: String,
     ): CalendarEventAddResult {
-        val startDate = allDayStartDate(releaseDateIso) ?: return CalendarEventAddResult.Failed
+        val (startDate, endDate) = allDayDates(releaseDateIso) ?: return CalendarEventAddResult.Failed
         val store = EKEventStore()
         if (!ensureCalendarAccess(store)) return CalendarEventAddResult.PermissionDenied
         return runCatching {
-            val event = EKEvent.eventWithEventStore(store) ?: return@runCatching CalendarEventAddResult.Failed
+            val event = EKEvent.eventWithEventStore(store)
             event.title = title
             event.calendar = store.defaultCalendarForNewEvents
             event.startDate = startDate
-            event.endDate = NSDate.dateWithTimeIntervalSinceReferenceDate(
-                startDate.timeIntervalSinceReferenceDate + SecondsPerDay,
-            )
+            event.endDate = endDate
             event.allDay = true
             val saved = store.saveEvent(
                 event,
-                EKSpanThisEvent,
+                EKSpan.EKSpanThisEvent,
                 true,
                 null,
             )
@@ -45,7 +43,7 @@ internal actual object UpcomingEpisodeCalendarPlatform {
     }
 
     private suspend fun ensureCalendarAccess(store: EKEventStore): Boolean {
-        val status = EKEventStore.authorizationStatusForEntityType(EKEntityTypeEvent)
+        val status = EKEventStore.authorizationStatusForEntityType(EKEntityType.EKEntityTypeEvent)
         if (status == EKAuthorizationStatusAuthorized || status == EKAuthorizationStatusFullAccess) {
             return true
         }
@@ -58,29 +56,34 @@ internal actual object UpcomingEpisodeCalendarPlatform {
             if (majorVersion >= 17) {
                 store.requestFullAccessToEventsWithCompletion(completion)
             } else {
-                store.requestAccessToEntityType(EKEntityTypeEvent, completion)
+                store.requestAccessToEntityType(EKEntityType.EKEntityTypeEvent, completion)
             }
         }
     }
 
-    private fun allDayStartDate(releaseDateIso: String): NSDate? {
+    private fun allDayDates(releaseDateIso: String): Pair<NSDate, NSDate>? {
         val parts = releaseDateIso.split('-')
         if (parts.size != 3) return null
         val year = parts[0].toLongOrNull() ?: return null
         val month = parts[1].toLongOrNull() ?: return null
         val day = parts[2].toLongOrNull() ?: return null
+        val calendar = NSCalendar.currentCalendar
+        val start = midnight(calendar, year, month, day) ?: return null
+        val end = midnight(calendar, year, month, day + 1) ?: return null
+        return start to end
+    }
+
+    private fun midnight(calendar: NSCalendar, year: Long, month: Long, day: Long): NSDate? {
         val components = NSDateComponents().apply {
             this.year = year
             this.month = month
             this.day = day
-            this.hour = 0
-            this.minute = 0
-            this.second = 0
-            this.calendar = NSCalendar.currentCalendar
-            setTimeZone(NSCalendar.currentCalendar.timeZone)
+            hour = 0
+            minute = 0
+            second = 0
+            this.calendar = calendar
+            setTimeZone(calendar.timeZone)
         }
-        return NSCalendar.currentCalendar.dateFromComponents(components)
+        return calendar.dateFromComponents(components)
     }
-
-    private const val SecondsPerDay = 24.0 * 60.0 * 60.0
 }
