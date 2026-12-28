@@ -553,6 +553,8 @@
     <string name="compose_player_select_addon_subtitle_first">اختر ترجمة من إحدى الإضافات أولًا</string>
     <string name="compose_player_subs">الترجمات</string>
     <string name="compose_player_subtitle_delay">تأخير الترجمة</string>
+    <string name="compose_player_subtitle_delay_apply_series">تطبيق على جميع الحلقات</string>
+    <string name="compose_player_subtitle_delay_apply_title">تطبيق على هذا العنوان</string>
     <string name="compose_player_subtitles">الترجمات</string>
     <string name="compose_player_text_opacity">شفافية النص</string>
     <string name="compose_player_brightness_level">السطوع %1$s</string>

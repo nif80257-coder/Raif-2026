@@ -46,6 +46,8 @@ import nuvio.composeapp.generated.resources.compose_player_reset
 import nuvio.composeapp.generated.resources.compose_player_select_addon_subtitle_first
 import nuvio.composeapp.generated.resources.compose_player_style
 import nuvio.composeapp.generated.resources.compose_player_subtitle_delay
+import nuvio.composeapp.generated.resources.compose_player_subtitle_delay_apply_series
+import nuvio.composeapp.generated.resources.compose_player_subtitle_delay_apply_title
 import nuvio.composeapp.generated.resources.subtitle_reset_appearance
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.abs
@@ -66,6 +68,8 @@ fun SubtitleStylePanel(
     onStyleChanged: (SubtitleStyleState) -> Unit,
     onSubtitleDelayChanged: (Int) -> Unit,
     onSubtitleDelayReset: () -> Unit,
+    onSubtitleDelayApply: () -> Unit,
+    isSeries: Boolean,
     onAutoSyncCapture: () -> Unit,
     onAutoSyncCueSelected: (SubtitleSyncCue) -> Unit,
     onAutoSyncReload: () -> Unit,
@@ -97,6 +101,16 @@ fun SubtitleStylePanel(
                         (subtitleDelayMs + SUBTITLE_DELAY_STEP_MS).coerceAtMost(SUBTITLE_DELAY_MAX_MS),
                     )
                 },
+            )
+            SubtitleTextAction(
+                label = stringResource(
+                    if (isSeries) {
+                        Res.string.compose_player_subtitle_delay_apply_series
+                    } else {
+                        Res.string.compose_player_subtitle_delay_apply_title
+                    },
+                ),
+                onClick = onSubtitleDelayApply,
             )
             SubtitleTextAction(
                 label = stringResource(Res.string.compose_player_reset),

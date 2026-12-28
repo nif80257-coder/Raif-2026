@@ -17,6 +17,7 @@ internal actual object PlayerTrackPreferenceStorage {
     private const val subtitleIsForcedKey = "subtitle_is_forced"
     private const val preferredQualityRankKey = "preferred_quality_rank"
     private const val subtitleDelayMsKey = "subtitle_delay_ms"
+    private const val titleSubtitleDelayMsKey = "subtitle_delay_title_ms"
     private const val audioDelayMsKey = "audio_delay_ms"
 
     actual fun load(contentId: String): PersistedPlayerTrackPreference? {
@@ -84,6 +85,33 @@ internal actual object PlayerTrackPreferenceStorage {
             delayMs.coerceIn(SUBTITLE_DELAY_MIN_MS, SUBTITLE_DELAY_MAX_MS).toLong(),
             forKey = scopedKey(subtitleDelayMsKey, id),
         )
+    }
+
+    actual fun clearSubtitleDelayMs(videoId: String) {
+        val id = videoId.normalizedStorageId() ?: return
+        NSUserDefaults.standardUserDefaults.removeObjectForKey(scopedKey(subtitleDelayMsKey, id))
+    }
+
+    actual fun loadTitleSubtitleDelayMs(titleKey: String): Int? {
+        val id = titleKey.normalizedStorageId() ?: return null
+        return loadInt(titleSubtitleDelayMsKey, id)
+    }
+
+    actual fun saveTitleSubtitleDelayMs(titleKey: String, delayMs: Int) {
+        val id = titleKey.normalizedStorageId() ?: return
+        val clamped = delayMs.coerceIn(SUBTITLE_DELAY_MIN_MS, SUBTITLE_DELAY_MAX_MS)
+        val defaults = NSUserDefaults.standardUserDefaults
+        val key = scopedKey(titleSubtitleDelayMsKey, id)
+        if (clamped == 0) {
+            defaults.removeObjectForKey(key)
+        } else {
+            defaults.setInteger(clamped.toLong(), forKey = key)
+        }
+    }
+
+    actual fun clearTitleSubtitleDelayMs(titleKey: String) {
+        val id = titleKey.normalizedStorageId() ?: return
+        NSUserDefaults.standardUserDefaults.removeObjectForKey(scopedKey(titleSubtitleDelayMsKey, id))
     }
 
     actual fun loadAudioDelayMs(audioOutputKey: String): Int? {

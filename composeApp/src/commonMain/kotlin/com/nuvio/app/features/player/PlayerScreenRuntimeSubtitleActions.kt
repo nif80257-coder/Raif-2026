@@ -90,6 +90,25 @@ internal fun PlayerScreenRuntime.setSubtitleDelay(delayMs: Int) {
     playerController?.setSubtitleDelayMs(clamped)
 }
 
+internal fun PlayerScreenRuntime.applySubtitleDelayToTitle() {
+    val key = subtitleDelayTitleKey ?: return
+    val clamped = subtitleDelayMs.coerceIn(SUBTITLE_DELAY_MIN_MS, SUBTITLE_DELAY_MAX_MS)
+    PlayerTrackPreferenceStorage.saveTitleSubtitleDelayMs(key, clamped)
+}
+
+internal fun PlayerScreenRuntime.resetSubtitleDelay() {
+    (playerController as? AutoSyncPlayerController)?.cancelForManualSubtitleDelay() // AutoSync hook
+    PlayerTrackPreferenceStorage.clearSubtitleDelayMs(playbackSession.videoId)
+    subtitleDelayTitleKey?.let { key ->
+        PlayerTrackPreferenceStorage.clearTitleSubtitleDelayMs(key)
+    }
+    subtitleDelayMs = 0
+    playerController?.setSubtitleDelayMs(0)
+}
+
+internal val PlayerScreenRuntime.subtitleDelayTitleKey: String?
+    get() = subtitleDelayMemoryKey(parentMetaId, title)
+
 internal fun PlayerScreenRuntime.loadSubtitleAutoSyncCues(force: Boolean = false) {
     val subtitle = selectedAddonSubtitle ?: return
     if (!force && subtitleAutoSyncState.cues.isNotEmpty()) return

@@ -248,8 +248,13 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         }
     }
 
-    LaunchedEffect(playbackSession.videoId) {
-        subtitleDelayMs = PlayerTrackPreferenceStorage.loadSubtitleDelayMs(playbackSession.videoId) ?: 0
+    val titleDelayKey = subtitleDelayTitleKey
+    LaunchedEffect(playbackSession.videoId, titleDelayKey) {
+        val episodeDelayMs = PlayerTrackPreferenceStorage.loadSubtitleDelayMs(playbackSession.videoId)
+        val titleDelayMs = titleDelayKey?.let { key ->
+            PlayerTrackPreferenceStorage.loadTitleSubtitleDelayMs(key)
+        }
+        subtitleDelayMs = resolveSubtitleDelayMs(episodeDelayMs, titleDelayMs)
         subtitleAutoSyncState = SubtitleAutoSyncUiState()
     }
 
