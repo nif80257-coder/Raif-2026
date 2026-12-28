@@ -755,6 +755,10 @@
     <string name="upcoming_episodes_new_badge">New episodes: %1$d</string>
     <string name="upcoming_grouping_date">Nearest first</string>
     <string name="upcoming_grouping_show">By show</string>
+    <string name="upcoming_episodes_add_to_calendar">Add to calendar</string>
+    <string name="upcoming_episodes_calendar_added">Added to calendar</string>
+    <string name="upcoming_episodes_calendar_denied">Calendar access is off for Řaif. Enable it in Settings to add episodes.</string>
+    <string name="upcoming_episodes_calendar_failed">Couldn&apos;t add the episode to the calendar</string>
     <string name="episodes_cd_watched">Watched</string>
     <string name="episodes_unavailable">Unavailable</string>
     <string name="episodes_season">Season %1$d</string>

@@ -9,6 +9,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -17,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -30,15 +35,22 @@ import com.nuvio.app.core.ui.Chip
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.NuvioScreenHeader
+import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.library.LibraryItem
+import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_player_episode_code_full
+import nuvio.composeapp.generated.resources.upcoming_episodes_add_to_calendar
 import nuvio.composeapp.generated.resources.upcoming_episodes_alerts_description
+import nuvio.composeapp.generated.resources.upcoming_episodes_calendar_added
+import nuvio.composeapp.generated.resources.upcoming_episodes_calendar_denied
+import nuvio.composeapp.generated.resources.upcoming_episodes_calendar_failed
 import nuvio.composeapp.generated.resources.upcoming_episodes_empty
 import nuvio.composeapp.generated.resources.upcoming_episodes_title
 import nuvio.composeapp.generated.resources.upcoming_grouping_date
 import nuvio.composeapp.generated.resources.upcoming_grouping_show
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -62,6 +74,17 @@ internal fun UpcomingEpisodesScreen(
     val dateGroups = remember(uiState.items) { groupUpcomingEpisodesByDate(uiState.items) }
     val showGroups = remember(uiState.items) { groupUpcomingEpisodesByShow(uiState.items) }
     val hasEpisodes = uiState.items.isNotEmpty()
+    val coroutineScope = rememberCoroutineScope()
+    val addToCalendar: (UpcomingEpisode) -> Unit = { episode ->
+        coroutineScope.launch {
+            val message = when (addUpcomingEpisodeToCalendar(episode)) {
+                CalendarEventAddResult.Added -> Res.string.upcoming_episodes_calendar_added
+                CalendarEventAddResult.PermissionDenied -> Res.string.upcoming_episodes_calendar_denied
+                CalendarEventAddResult.Failed -> Res.string.upcoming_episodes_calendar_failed
+            }
+            NuvioToastController.show(getString(message))
+        }
+    }
 
     NuvioScreen {
         stickyHeader {
@@ -125,6 +148,7 @@ internal fun UpcomingEpisodesScreen(
                                     buildTrackedShowKey(episode.series.type, episode.series.id)
                                 ] ?: true,
                                 onOpenSeries = { onOpenSeries(episode.series) },
+                                onAddToCalendar = { addToCalendar(episode) },
                             )
                         }
                     }
@@ -145,6 +169,7 @@ internal fun UpcomingEpisodesScreen(
                                     buildTrackedShowKey(episode.series.type, episode.series.id)
                                 ] ?: true,
                                 onOpenSeries = { onOpenSeries(episode.series) },
+                                onAddToCalendar = { addToCalendar(episode) },
                                 showSeriesName = false,
                             )
                         }
@@ -197,6 +222,7 @@ private fun UpcomingEpisodeAlertRow(
     episode: UpcomingEpisode,
     alertsEnabled: Boolean,
     onOpenSeries: () -> Unit,
+    onAddToCalendar: () -> Unit,
     showSeriesName: Boolean = true,
 ) {
     UpcomingEpisodeRow(
@@ -210,6 +236,7 @@ private fun UpcomingEpisodeAlertRow(
                 enabled = enabled,
             )
         },
+        onAddToCalendar = onAddToCalendar,
         showSeriesName = showSeriesName,
     )
 }
@@ -220,6 +247,7 @@ private fun UpcomingEpisodeRow(
     alertsEnabled: Boolean,
     onOpenSeries: () -> Unit,
     onAlertsChanged: (Boolean) -> Unit,
+    onAddToCalendar: () -> Unit,
     showSeriesName: Boolean = true,
 ) {
     val episodeCode = if (episode.seasonNumber != null && episode.episodeNumber != null) {
@@ -287,6 +315,13 @@ private fun UpcomingEpisodeRow(
                     text = formatReleaseDateForDisplay(episode.releaseDateIso),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.nuvio.colors.textSecondary,
+                )
+            }
+            IconButton(onClick = onAddToCalendar) {
+                Icon(
+                    imageVector = Icons.Rounded.CalendarToday,
+                    contentDescription = stringResource(Res.string.upcoming_episodes_add_to_calendar),
+                    tint = MaterialTheme.nuvio.colors.textSecondary,
                 )
             }
             Switch(

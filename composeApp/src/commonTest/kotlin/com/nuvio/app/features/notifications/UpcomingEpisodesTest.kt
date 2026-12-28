@@ -126,4 +126,19 @@ class UpcomingEpisodesTest {
         assertEquals(UpcomingEpisodeGrouping.DATE, upcomingEpisodeGroupingFromStored(null))
         assertEquals(UpcomingEpisodeGrouping.DATE, upcomingEpisodeGroupingFromStored("unknown"))
     }
+
+    @Test
+    fun calendarEventTitleNamesSeriesSeasonAndEpisode() {
+        val show = show("tt1", "Alpha")
+        assertEquals(
+            "Alpha • S01E02",
+            upcomingEpisodeCalendarEventTitle(episode(show, 1, 2, "2027-01-05")),
+        )
+        assertEquals(
+            "Alpha • S12E03 • Finale",
+            upcomingEpisodeCalendarEventTitle(
+                episode(show, 12, 3, "2027-01-05").copy(episodeTitle = "Finale"),
+            ),
+        )
+    }
 }
