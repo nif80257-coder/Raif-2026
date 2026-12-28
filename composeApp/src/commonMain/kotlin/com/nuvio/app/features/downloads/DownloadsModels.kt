@@ -83,6 +83,10 @@ data class DownloadItem(
                 .coerceIn(0f, 1f)
         }
 
+    /** The finished file's size, or the bytes written so far when the host gave no length. */
+    val fileSizeBytes: Long
+        get() = totalBytes?.takeIf { it > 0L } ?: downloadedBytes
+
     val logicalContentKey: String
         get() = if (isEpisode) {
             "${parentMetaId.trim()}|${seasonNumber ?: -1}|${episodeNumber ?: -1}"
@@ -120,6 +124,9 @@ enum class DownloadEnqueueResult {
         }
     }
 }
+
+internal fun totalDownloadBytes(items: List<DownloadItem>): Long =
+    items.sumOf { item -> item.fileSizeBytes }
 
 internal fun List<DownloadItem>.sortedForSeriesDownloads(): List<DownloadItem> =
     sortedWith(downloadSeriesEpisodeComparator)

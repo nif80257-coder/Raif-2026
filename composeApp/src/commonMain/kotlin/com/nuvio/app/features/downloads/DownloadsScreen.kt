@@ -103,7 +103,7 @@ fun DownloadsScreen(
     val openDownloadsDirectoryFailedText = stringResource(Res.string.downloads_open_directory_failed)
 
     val completedBytes = remember(uiState.items) {
-        uiState.completedItems.sumOf { it.totalBytes ?: it.downloadedBytes }
+        totalDownloadBytes(uiState.completedItems)
     }
     val bulkControl = remember(uiState.items) { bulkDownloadControl(uiState.items) }
     val searchActive = searchQuery.isNotBlank()
@@ -154,6 +154,14 @@ fun DownloadsScreen(
         selectedShowId?.let { showId ->
             completedEpisodes.firstOrNull { it.parentMetaId == showId }?.title
         }
+    }
+    val selectedShowEpisodes = remember(selectedShowId, completedEpisodes) {
+        selectedShowId?.let { showId ->
+            completedEpisodes.filter { it.parentMetaId == showId }
+        }.orEmpty()
+    }
+    val selectedShowBytes = remember(selectedShowEpisodes) {
+        totalDownloadBytes(selectedShowEpisodes)
     }
 
     NuvioScreen {
@@ -221,6 +229,17 @@ fun DownloadsScreen(
                 if (downloadsSummary != null) {
                     Text(
                         text = downloadsSummary,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.nuvio.colors.textSecondary,
+                    )
+                }
+                if (selectedShowId != null && selectedShowEpisodes.isNotEmpty()) {
+                    Text(
+                        text = stringResource(
+                            Res.string.downloads_episode_count,
+                            selectedShowEpisodes.size,
+                        ) + " • " + formatBytes(selectedShowBytes),
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.nuvio.colors.textSecondary,
@@ -446,7 +465,8 @@ private fun LazyListScope.downloadsRootContent(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = stringResource(Res.string.downloads_episode_count, episodes.size),
+                            text = stringResource(Res.string.downloads_episode_count, episodes.size) +
+                                " • " + formatBytes(totalDownloadBytes(episodes)),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.nuvio.colors.textSecondary,
                         )
@@ -864,7 +884,7 @@ private fun statusText(item: DownloadItem): String {
         DownloadStatus.Paused -> stringResource(Res.string.downloads_status_paused, size)
         DownloadStatus.Completed -> stringResource(
             Res.string.downloads_status_completed,
-            formatBytes(item.totalBytes ?: item.downloadedBytes),
+            formatBytes(item.fileSizeBytes),
         )
         DownloadStatus.Failed -> item.errorMessage ?: stringResource(Res.string.downloads_status_failed)
     }
