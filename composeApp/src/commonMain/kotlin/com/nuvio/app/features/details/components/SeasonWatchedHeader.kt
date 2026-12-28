@@ -2,6 +2,7 @@ package com.nuvio.app.features.details.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +30,7 @@ import com.nuvio.app.features.watching.application.WatchingActions
 import com.nuvio.app.features.watching.application.WatchingState
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_cancel
+import nuvio.composeapp.generated.resources.details_season_all_watched
 import nuvio.composeapp.generated.resources.episode_mark_unwatched
 import nuvio.composeapp.generated.resources.episode_mark_watched
 import nuvio.composeapp.generated.resources.season_unwatched_confirm_message
@@ -44,6 +46,7 @@ internal fun SeasonHeaderWithWatchedAction(
     title: String,
     watchedKeys: Set<String>,
     progressByVideoId: Map<String, WatchProgressEntry>,
+    showsAllWatchedNote: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val todayIsoDate = CurrentDateProvider.todayIsoDate()
@@ -64,6 +67,7 @@ internal fun SeasonHeaderWithWatchedAction(
         title = title,
         isSeasonWatched = isSeasonWatched,
         showAction = meta.type.isSeriesLikeType() && seasonEpisodes.isNotEmpty(),
+        showsAllWatchedNote = showsAllWatchedNote,
         onMarkWatched = {
             WatchingActions.toggleSeasonWatched(
                 meta = meta,
@@ -87,6 +91,7 @@ private fun SeasonWatchedHeader(
     title: String,
     isSeasonWatched: Boolean,
     showAction: Boolean,
+    showsAllWatchedNote: Boolean,
     onMarkWatched: () -> Unit,
     onMarkUnwatched: () -> Unit,
     modifier: Modifier = Modifier,
@@ -94,32 +99,41 @@ private fun SeasonWatchedHeader(
     var showConfirmation by remember { mutableStateOf(false) }
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val titleSize = if (maxWidth >= 720.dp) 22.sp else 20.sp
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = title,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontSize = titleSize,
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (showAction) {
-                NuvioActionLabel(
-                    text = stringResource(
-                        if (isSeasonWatched) {
-                            Res.string.episode_mark_unwatched
-                        } else {
-                            Res.string.episode_mark_watched
-                        },
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = title,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontSize = titleSize,
+                        fontWeight = FontWeight.SemiBold,
                     ),
-                    onClick = { showConfirmation = true },
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (showAction) {
+                    NuvioActionLabel(
+                        text = stringResource(
+                            if (isSeasonWatched) {
+                                Res.string.episode_mark_unwatched
+                            } else {
+                                Res.string.episode_mark_watched
+                            },
+                        ),
+                        onClick = { showConfirmation = true },
+                    )
+                }
+            }
+            if (showsAllWatchedNote) {
+                Text(
+                    text = stringResource(Res.string.details_season_all_watched),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

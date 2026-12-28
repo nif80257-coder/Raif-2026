@@ -536,6 +536,14 @@ fun MetaDetailsScreen(
                 val meta = displayedMeta
                 val metaPreview = remember(meta) { meta.toMetaPreview() }
                 val todayIsoDate = CurrentDateProvider.todayIsoDate()
+                val profileId = ProfileRepository.activeProfileId
+                var hideWatchedEpisodes by remember(profileId, meta.id) {
+                    mutableStateOf(HideWatchedEpisodesStorage.load(profileId, meta.id))
+                }
+                val onHideWatchedEpisodesChanged: (Boolean) -> Unit = { enabled ->
+                    hideWatchedEpisodes = enabled
+                    HideWatchedEpisodesStorage.save(profileId, meta.id, enabled)
+                }
                 val isSaved = remember(
                     libraryUiState.items,
                     libraryUiState.sections,
@@ -1351,6 +1359,8 @@ fun MetaDetailsScreen(
                                     watchedKeys = watchedUiState.watchedKeys,
                                     fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                                     blurUnwatchedEpisodes = metaScreenSettingsUiState.blurUnwatchedEpisodes,
+                                    hideWatchedEpisodes = hideWatchedEpisodes,
+                                    onHideWatchedEpisodesChanged = onHideWatchedEpisodesChanged,
                                     onEpisodeClick = onEpisodePlayClick,
                                     onEpisodeLongPress = { video ->
                                         selectedEpisodeZoomAnchor = PosterZoomAnchorHolder.consume()
@@ -2070,6 +2080,8 @@ private fun LazyListScope.configuredMetaSectionItems(
     watchedKeys: Set<String>,
     fullyWatchedSeriesKeys: Set<String> = emptySet(),
     blurUnwatchedEpisodes: Boolean,
+    hideWatchedEpisodes: Boolean,
+    onHideWatchedEpisodesChanged: (Boolean) -> Unit,
     onEpisodeClick: (MetaVideo) -> Unit,
     onEpisodeLongPress: (MetaVideo) -> Unit,
     onSeasonLongPress: (Int) -> Unit,
@@ -2156,6 +2168,8 @@ private fun LazyListScope.configuredMetaSectionItems(
                     watchedKeys = watchedKeys,
                     fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                     blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+                    hideWatchedEpisodes = hideWatchedEpisodes,
+                    onHideWatchedEpisodesChanged = onHideWatchedEpisodesChanged,
                     onEpisodeClick = onEpisodeClick,
                     onEpisodeLongPress = onEpisodeLongPress,
                     onSeasonLongPress = onSeasonLongPress,
@@ -2173,8 +2187,21 @@ private fun LazyListScope.configuredMetaSectionItems(
 
     fun addLazyEpisodeListItems(key: String) {
         val currentSeason = episodeListCurrentSeason ?: return
-        val episodes = episodeListGroupedEpisodes[currentSeason].orEmpty()
-        if (episodes.isEmpty()) return
+        val allEpisodes = episodeListGroupedEpisodes[currentSeason].orEmpty()
+        if (allEpisodes.isEmpty()) return
+        val seasonDisplay = seasonEpisodesForDisplay(
+            episodes = allEpisodes,
+            hideWatched = hideWatchedEpisodes,
+            isWatched = { episode ->
+                isEpisodeWatchedForDetails(
+                    meta = meta,
+                    episode = episode,
+                    watchedKeys = watchedKeys,
+                    progressByVideoId = progressByVideoId,
+                )
+            },
+        )
+        val episodes = seasonDisplay.episodes
 
         item(
             key = "$key-header",
@@ -2193,6 +2220,9 @@ private fun LazyListScope.configuredMetaSectionItems(
                     horizontalScrollPadding = contentHorizontalPadding,
                     watchedKeys = watchedKeys,
                     progressByVideoId = progressByVideoId,
+                    hideWatchedEpisodes = hideWatchedEpisodes,
+                    onHideWatchedEpisodesChanged = onHideWatchedEpisodesChanged,
+                    showsAllWatchedNote = seasonDisplay.showsAllWatchedNote,
                     onSeasonSelect = onEpisodeListSeasonSelect,
                     onSeasonLongPress = onSeasonLongPress,
                 )
@@ -2393,6 +2423,8 @@ private fun ConfiguredMetaSections(
     watchedKeys: Set<String>,
     fullyWatchedSeriesKeys: Set<String> = emptySet(),
     blurUnwatchedEpisodes: Boolean,
+    hideWatchedEpisodes: Boolean,
+    onHideWatchedEpisodesChanged: (Boolean) -> Unit,
     onEpisodeClick: (MetaVideo) -> Unit,
     onEpisodeLongPress: (MetaVideo) -> Unit,
     onSeasonLongPress: (Int) -> Unit,
@@ -2549,6 +2581,8 @@ private fun ConfiguredMetaSections(
                         episodeRatings = episodeImdbRatings,
                         episodeRatingsVisibility = settings.episodeRatingsVisibility,
                         blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+                        hideWatchedEpisodes = hideWatchedEpisodes,
+                        onHideWatchedEpisodesChanged = onHideWatchedEpisodesChanged,
                         onEpisodeClick = onEpisodeClick,
                         onEpisodeLongPress = onEpisodeLongPress,
                         onSeasonLongPress = onSeasonLongPress,

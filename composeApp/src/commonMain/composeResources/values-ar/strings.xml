@@ -1681,6 +1681,8 @@
     <string name="detail_more_like_this_powered_by_trakt">بدعم من Trakt</string>
     <string name="detail_more_like_this_powered_by_simkl">بدعم من Simkl</string>
     <string name="details_seasons">المواسم</string>
+    <string name="details_hide_watched_episodes">إخفاء الحلقات المُشاهدة</string>
+    <string name="details_season_all_watched">تمت مشاهدة جميع الحلقات</string>
     <plurals name="details_season_count">
         <item quantity="zero">لا توجد مواسم</item>
         <item quantity="one">موسم واحد</item>

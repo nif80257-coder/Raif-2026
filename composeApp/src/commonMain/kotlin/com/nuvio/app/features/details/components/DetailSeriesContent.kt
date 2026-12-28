@@ -78,7 +78,9 @@ import com.nuvio.app.features.details.SeasonViewMode
 import com.nuvio.app.features.details.SeasonViewModeStorage
 import com.nuvio.app.features.details.formatRuntimeFromMinutes
 import com.nuvio.app.features.details.groupedEpisodesForDisplay
+import com.nuvio.app.features.details.isEpisodeWatchedForDetails
 import com.nuvio.app.features.details.preferredEpisodeNumberForSeason
+import com.nuvio.app.features.details.seasonEpisodesForDisplay
 import com.nuvio.app.features.details.seasonSortKey
 import com.nuvio.app.features.watchprogress.WatchProgressEntry
 import com.nuvio.app.features.watchprogress.buildPlaybackVideoId
@@ -108,6 +110,8 @@ fun DetailSeriesContent(
     episodeRatings: Map<Pair<Int, Int>, Double> = emptyMap(),
     episodeRatingsVisibility: EpisodeRatingsVisibility = EpisodeRatingsVisibility.SHOW_ALL,
     blurUnwatchedEpisodes: Boolean = false,
+    hideWatchedEpisodes: Boolean = false,
+    onHideWatchedEpisodesChanged: (Boolean) -> Unit = {},
     onEpisodeClick: ((MetaVideo) -> Unit)? = null,
     onEpisodeLongPress: ((MetaVideo) -> Unit)? = null,
     onSeasonLongPress: ((Int) -> Unit)? = null,
@@ -189,6 +193,11 @@ fun DetailSeriesContent(
                 onLongPress = onSeasonLongPress,
             )
 
+            HideWatchedEpisodesSwitch(
+                checked = hideWatchedEpisodes,
+                onCheckedChange = onHideWatchedEpisodesChanged,
+            )
+
             AnimatedContent(
                 targetState = currentSeason,
                 transitionSpec = {
@@ -205,6 +214,18 @@ fun DetailSeriesContent(
                 Column(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
+                    val seasonDisplay = seasonEpisodesForDisplay(
+                        episodes = groupedEpisodes.getValue(seasonForContent),
+                        hideWatched = hideWatchedEpisodes,
+                        isWatched = { episode ->
+                            isEpisodeWatchedForDetails(
+                                meta = meta,
+                                episode = episode,
+                                watchedKeys = watchedKeys,
+                                progressByVideoId = progressByVideoId,
+                            )
+                        },
+                    )
                     SeasonHeaderWithWatchedAction(
                         meta = meta,
                         seasonNumber = seasonForContent,
@@ -215,58 +236,61 @@ fun DetailSeriesContent(
                         },
                         watchedKeys = watchedKeys,
                         progressByVideoId = progressByVideoId,
+                        showsAllWatchedNote = seasonDisplay.showsAllWatchedNote,
                     )
-                    val seasonEpisodes = groupedEpisodes.getValue(seasonForContent)
-                    if (episodeCardStyle == MetaEpisodeCardStyle.Horizontal) {
-                        EpisodeHorizontalRow(
-                            episodes = seasonEpisodes,
-                            maxWidthDp = containerWidthDp,
-                            horizontalScrollPadding = horizontalScrollPadding,
-                            parentMetaId = meta.id,
-                            metaType = meta.type,
-                            watchedKeys = watchedKeys,
-                            fallbackImage = meta.background ?: meta.poster,
-                            progressByVideoId = progressByVideoId,
-                            episodeRatings = episodeRatings,
-                            episodeRatingsVisibility = episodeRatingsVisibility,
-                            blurUnwatchedEpisodes = blurUnwatchedEpisodes,
-                            preferredEpisodeNumber = preferredEpisodeNumberForSeason(
-                                displayedSeasonNumber = seasonForContent,
-                                preferredSeasonNumber = preferredSeasonNumber,
-                                preferredEpisodeNumber = preferredEpisodeNumber,
-                            ),
-                            onEpisodeClick = onEpisodeClick,
-                            onEpisodeLongPress = onEpisodeLongPress,
-                        )
-                    } else {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(sizing.cardGap),
-                        ) {
-                            seasonEpisodes.forEach { episode ->
-                                val episodeVideoId = buildPlaybackVideoId(
-                                    parentMetaId = meta.id,
-                                    seasonNumber = episode.season,
-                                    episodeNumber = episode.episode,
-                                    fallbackVideoId = episode.id,
-                                )
-                                EpisodeListCard(
-                                    video = episode,
-                                    fallbackImage = meta.background ?: meta.poster,
-                                    progressEntry = progressByVideoId[episodeVideoId],
-                                    imdbRating = episode.seasonEpisodeKey()?.let { episodeRatings[it] } ?: episode.rating,
-                                    isWatched = progressByVideoId[episodeVideoId]?.isEffectivelyCompleted == true ||
-                                        WatchingState.isEpisodeWatched(
-                                            watchedKeys = watchedKeys,
-                                            metaType = meta.type,
-                                            metaId = meta.id,
-                                            episode = episode,
-                                        ),
-                                    episodeRatingsVisibility = episodeRatingsVisibility,
-                                    blurUnwatchedEpisodes = blurUnwatchedEpisodes,
-                                    sizing = sizing,
-                                    onClick = { onEpisodeClick?.invoke(episode) },
-                                    onLongPress = { onEpisodeLongPress?.invoke(episode) },
-                                )
+                    val seasonEpisodes = seasonDisplay.episodes
+                    if (seasonEpisodes.isNotEmpty()) {
+                        if (episodeCardStyle == MetaEpisodeCardStyle.Horizontal) {
+                            EpisodeHorizontalRow(
+                                episodes = seasonEpisodes,
+                                maxWidthDp = containerWidthDp,
+                                horizontalScrollPadding = horizontalScrollPadding,
+                                parentMetaId = meta.id,
+                                metaType = meta.type,
+                                watchedKeys = watchedKeys,
+                                fallbackImage = meta.background ?: meta.poster,
+                                progressByVideoId = progressByVideoId,
+                                episodeRatings = episodeRatings,
+                                episodeRatingsVisibility = episodeRatingsVisibility,
+                                blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+                                preferredEpisodeNumber = preferredEpisodeNumberForSeason(
+                                    displayedSeasonNumber = seasonForContent,
+                                    preferredSeasonNumber = preferredSeasonNumber,
+                                    preferredEpisodeNumber = preferredEpisodeNumber,
+                                ),
+                                onEpisodeClick = onEpisodeClick,
+                                onEpisodeLongPress = onEpisodeLongPress,
+                            )
+                        } else {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(sizing.cardGap),
+                            ) {
+                                seasonEpisodes.forEach { episode ->
+                                    val episodeVideoId = buildPlaybackVideoId(
+                                        parentMetaId = meta.id,
+                                        seasonNumber = episode.season,
+                                        episodeNumber = episode.episode,
+                                        fallbackVideoId = episode.id,
+                                    )
+                                    EpisodeListCard(
+                                        video = episode,
+                                        fallbackImage = meta.background ?: meta.poster,
+                                        progressEntry = progressByVideoId[episodeVideoId],
+                                        imdbRating = episode.seasonEpisodeKey()?.let { episodeRatings[it] } ?: episode.rating,
+                                        isWatched = progressByVideoId[episodeVideoId]?.isEffectivelyCompleted == true ||
+                                            WatchingState.isEpisodeWatched(
+                                                watchedKeys = watchedKeys,
+                                                metaType = meta.type,
+                                                metaId = meta.id,
+                                                episode = episode,
+                                            ),
+                                        episodeRatingsVisibility = episodeRatingsVisibility,
+                                        blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+                                        sizing = sizing,
+                                        onClick = { onEpisodeClick?.invoke(episode) },
+                                        onLongPress = { onEpisodeLongPress?.invoke(episode) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -285,6 +309,9 @@ internal fun DetailSeriesListHeader(
     horizontalScrollPadding: Dp,
     watchedKeys: Set<String>,
     progressByVideoId: Map<String, WatchProgressEntry>,
+    hideWatchedEpisodes: Boolean = false,
+    onHideWatchedEpisodesChanged: (Boolean) -> Unit = {},
+    showsAllWatchedNote: Boolean = false,
     onSeasonSelect: (Int) -> Unit,
     onSeasonLongPress: ((Int) -> Unit)?,
     modifier: Modifier = Modifier,
@@ -302,6 +329,10 @@ internal fun DetailSeriesListHeader(
                 onSelect = onSeasonSelect,
                 onLongPress = onSeasonLongPress,
             )
+            HideWatchedEpisodesSwitch(
+                checked = hideWatchedEpisodes,
+                onCheckedChange = onHideWatchedEpisodesChanged,
+            )
             SeasonHeaderWithWatchedAction(
                 meta = meta,
                 seasonNumber = currentSeason,
@@ -312,6 +343,7 @@ internal fun DetailSeriesListHeader(
                 },
                 watchedKeys = watchedKeys,
                 progressByVideoId = progressByVideoId,
+                showsAllWatchedNote = showsAllWatchedNote,
             )
         }
     }
