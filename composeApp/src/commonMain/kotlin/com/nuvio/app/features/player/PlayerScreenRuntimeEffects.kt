@@ -83,6 +83,21 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
     LaunchedEffect(sleepTimerOption, sleepAtEpisodeEnd) {
         if (sleepAtEpisodeEnd) expireSleepTimer()
     }
+    val episodeFadeRemainingMs = sleepTimerFadeRemainingMs(sleepTimerOption, playbackSnapshot)
+    LaunchedEffect(
+        sleepTimerOption,
+        episodeFadeRemainingMs?.div(SleepTimerTickMs),
+        playerSettingsUiState.sleepTimerFadeOutEnabled,
+    ) {
+        if (sleepTimerOption == PlayerSleepTimerOption.END_OF_EPISODE) {
+            updateSleepTimerFade(episodeFadeRemainingMs)
+        } else if (sleepTimerOption == null) {
+            restoreSleepTimerVolume()
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { restoreSleepTimerVolume() }
+    }
     val networkCondition = rememberNetworkCondition()
     val currentFeedback = liveGestureFeedback ?: gestureFeedback
     LaunchedEffect(currentFeedback) {

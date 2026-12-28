@@ -38,6 +38,7 @@ data class PlayerSettingsUiState(
     val showPlayerLoadingStatus: Boolean = true,
     val pauseOverlayEnabled: Boolean = true,
     val showParentalGuide: Boolean = true,
+    val sleepTimerFadeOutEnabled: Boolean = true,
     val resizeMode: PlayerResizeMode = PlayerResizeMode.Fit,
     val holdToSpeedEnabled: Boolean = true,
     val holdToSpeedValue: Float = 2f,
@@ -132,6 +133,7 @@ object PlayerSettingsRepository {
     private var showPlayerLoadingStatus = true
     private var pauseOverlayEnabled = true
     private var showParentalGuide = true
+    private var sleepTimerFadeOutEnabled = true
     private var resizeMode = PlayerResizeMode.Fit
     private var holdToSpeedEnabled = true
     private var holdToSpeedValue = 2f
@@ -231,6 +233,7 @@ object PlayerSettingsRepository {
         showPlayerLoadingStatus = true
         pauseOverlayEnabled = true
         showParentalGuide = true
+        sleepTimerFadeOutEnabled = true
         resizeMode = PlayerResizeMode.Fit
         holdToSpeedEnabled = true
         holdToSpeedValue = 2f
@@ -324,6 +327,7 @@ object PlayerSettingsRepository {
         showPlayerLoadingStatus = PlayerSettingsStorage.loadShowPlayerLoadingStatus() ?: true
         pauseOverlayEnabled = PlayerSettingsStorage.loadPauseOverlayEnabled() ?: true
         showParentalGuide = PlayerSettingsStorage.loadShowParentalGuide() ?: true
+        sleepTimerFadeOutEnabled = PlayerSettingsStorage.loadSleepTimerFadeOutEnabled() ?: true
         resizeMode = PlayerSettingsStorage.loadResizeMode()
             ?.let { runCatching { PlayerResizeMode.valueOf(it) }.getOrNull() }
             ?: PlayerResizeMode.Fit
@@ -536,6 +540,14 @@ object PlayerSettingsRepository {
         showParentalGuide = enabled
         publish()
         PlayerSettingsStorage.saveShowParentalGuide(enabled)
+    }
+
+    fun setSleepTimerFadeOutEnabled(enabled: Boolean) {
+        ensureLoaded()
+        if (sleepTimerFadeOutEnabled == enabled) return
+        sleepTimerFadeOutEnabled = enabled
+        publish()
+        PlayerSettingsStorage.saveSleepTimerFadeOutEnabled(enabled)
     }
 
     fun setResizeMode(mode: PlayerResizeMode) {
@@ -1316,6 +1328,7 @@ object PlayerSettingsRepository {
             showPlayerLoadingStatus = showPlayerLoadingStatus,
             pauseOverlayEnabled = pauseOverlayEnabled,
             showParentalGuide = showParentalGuide,
+            sleepTimerFadeOutEnabled = sleepTimerFadeOutEnabled,
             resizeMode = resizeMode,
             holdToSpeedEnabled = holdToSpeedEnabled,
             holdToSpeedValue = holdToSpeedValue,

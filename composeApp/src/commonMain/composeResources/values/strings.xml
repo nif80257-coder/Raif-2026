@@ -2850,6 +2850,7 @@
     <string name="home_addon_alert_view">View</string>
     <string name="home_addon_alert_dismiss">Dismiss</string>
     <string name="player_sleep_timer">Sleep timer</string>
+    <string name="player_sleep_timer_fade_out">Fade out volume</string>
     <string name="player_sleep_timer_minutes_15">15 minutes</string>
     <string name="player_sleep_timer_minutes_30">30 minutes</string>
     <string name="player_sleep_timer_minutes_45">45 minutes</string>

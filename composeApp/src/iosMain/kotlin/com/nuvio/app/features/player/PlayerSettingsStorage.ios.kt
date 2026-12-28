@@ -25,6 +25,7 @@ actual object PlayerSettingsStorage {
     private const val showPlayerLoadingStatusKey = "show_player_loading_status"
     private const val pauseOverlayEnabledKey = "pause_overlay_enabled"
     private const val showParentalGuideKey = "show_parental_guide"
+    private const val sleepTimerFadeOutEnabledKey = "sleep_timer_fade_out_enabled"
     private const val resizeModeKey = "resize_mode"
     private const val holdToSpeedEnabledKey = "hold_to_speed_enabled"
     private const val holdToSpeedValueKey = "hold_to_speed_value"
@@ -304,6 +305,12 @@ actual object PlayerSettingsStorage {
 
     actual fun saveShowParentalGuide(enabled: Boolean) {
         NSUserDefaults.standardUserDefaults.setBool(enabled, forKey = ProfileScopedKey.of(showParentalGuideKey))
+    }
+
+    actual fun loadSleepTimerFadeOutEnabled(): Boolean? = loadBoolean(sleepTimerFadeOutEnabledKey)
+
+    actual fun saveSleepTimerFadeOutEnabled(enabled: Boolean) {
+        saveBoolean(sleepTimerFadeOutEnabledKey, enabled)
     }
 
     actual fun loadResizeMode(): String? {

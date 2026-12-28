@@ -9,6 +9,7 @@ internal fun PlayerScreenRuntime.openSleepTimerModal() {
 }
 
 internal fun PlayerScreenRuntime.startSleepTimer(option: PlayerSleepTimerOption) {
+    restoreSleepTimerVolume()
     sleepTimerJob?.cancel()
     sleepTimerJob = null
     PlayerSleepTimerSession.lastOption = option
@@ -30,6 +31,7 @@ internal fun PlayerScreenRuntime.startSleepTimer(option: PlayerSleepTimerOption)
             delay(SleepTimerTickMs)
             remaining = (remaining - SleepTimerTickMs).coerceAtLeast(0L)
             sleepTimerRemainingMs = remaining
+            updateSleepTimerFade(remaining)
         }
         sleepTimerJob = null
         expireSleepTimer()
@@ -37,6 +39,7 @@ internal fun PlayerScreenRuntime.startSleepTimer(option: PlayerSleepTimerOption)
 }
 
 internal fun PlayerScreenRuntime.cancelSleepTimer() {
+    restoreSleepTimerVolume()
     sleepTimerJob?.cancel()
     sleepTimerJob = null
     sleepTimerOption = null
@@ -51,14 +54,50 @@ internal fun PlayerScreenRuntime.expireSleepTimer() {
     showSleepTimerModal = false
     shouldPlay = false
     playerController?.pause()
+    restoreSleepTimerVolume()
     controlsVisible = false
     pausedOverlayVisible = false
     sleepTimerLocked = true
 }
 
 internal fun PlayerScreenRuntime.resumeFromSleepTimer() {
+    restoreSleepTimerVolume()
     sleepTimerLocked = false
     shouldPlay = true
     playerController?.play()
     controlsVisible = true
+}
+
+internal fun PlayerScreenRuntime.setSleepTimerFadeOutEnabled(enabled: Boolean) {
+    playerSettingsUiState = playerSettingsUiState.copy(sleepTimerFadeOutEnabled = enabled)
+    PlayerSettingsRepository.setSleepTimerFadeOutEnabled(enabled)
+    if (enabled) {
+        updateSleepTimerFade(currentSleepTimerFadeRemainingMs())
+    } else {
+        restoreSleepTimerVolume()
+    }
+}
+
+internal fun PlayerScreenRuntime.currentSleepTimerFadeRemainingMs(): Long? =
+    sleepTimerRemainingMs ?: sleepTimerFadeRemainingMs(sleepTimerOption, playbackSnapshot)
+
+internal fun PlayerScreenRuntime.updateSleepTimerFade(remainingMs: Long?) {
+    val enabled = playerSettingsUiState.sleepTimerFadeOutEnabled
+    if (!enabled || remainingMs == null || remainingMs > SleepTimerFadeDurationMs) {
+        restoreSleepTimerVolume()
+        return
+    }
+    val controller = gestureController ?: return
+    val startVolume = sleepTimerFadeStartVolume
+        ?: controller.currentVolume()?.fraction?.coerceIn(0f, 1f)?.also {
+            sleepTimerFadeStartVolume = it
+        }
+        ?: return
+    controller.setVolume(sleepTimerFadeVolume(startVolume, remainingMs))
+}
+
+internal fun PlayerScreenRuntime.restoreSleepTimerVolume() {
+    val startVolume = sleepTimerFadeStartVolume ?: return
+    sleepTimerFadeStartVolume = null
+    gestureController?.setVolume(startVolume)
 }

@@ -233,6 +233,7 @@ internal class PlayerScreenRuntime(
     var sleepTimerRemainingMs by mutableStateOf<Long?>(null)
     var sleepTimerJob by mutableStateOf<Job?>(null)
     var sleepTimerLocked by mutableStateOf(false)
+    var sleepTimerFadeStartVolume by mutableStateOf<Float?>(null)
     var showPartyPanel by mutableStateOf(false)
     var showPartyChat by mutableStateOf(false)
     val isPanelOpen: Boolean

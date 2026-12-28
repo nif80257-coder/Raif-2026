@@ -2816,6 +2816,7 @@
     <string name="home_addon_alert_view">عرض</string>
     <string name="home_addon_alert_dismiss">إخفاء</string>
     <string name="player_sleep_timer">مؤقت النوم</string>
+    <string name="player_sleep_timer_fade_out">تلاشي مستوى الصوت</string>
     <string name="player_sleep_timer_minutes_15">١٥ دقيقة</string>
     <string name="player_sleep_timer_minutes_30">٣٠ دقيقة</string>
     <string name="player_sleep_timer_minutes_45">٤٥ دقيقة</string>

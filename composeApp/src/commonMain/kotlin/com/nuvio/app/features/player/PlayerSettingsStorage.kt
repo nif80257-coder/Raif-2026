@@ -19,6 +19,8 @@ internal expect object PlayerSettingsStorage {
     fun savePauseOverlayEnabled(enabled: Boolean)
     fun loadShowParentalGuide(): Boolean?
     fun saveShowParentalGuide(enabled: Boolean)
+    fun loadSleepTimerFadeOutEnabled(): Boolean?
+    fun saveSleepTimerFadeOutEnabled(enabled: Boolean)
     fun loadResizeMode(): String?
     fun saveResizeMode(mode: String)
     fun loadHoldToSpeedEnabled(): Boolean?

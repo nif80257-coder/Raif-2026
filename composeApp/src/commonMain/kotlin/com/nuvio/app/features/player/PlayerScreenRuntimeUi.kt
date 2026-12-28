@@ -868,7 +868,9 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
     PlayerSleepTimerModal(
         visible = showSleepTimerModal,
         activeOption = sleepTimerOption ?: if (sleepTimerLocked) null else PlayerSleepTimerSession.lastOption,
+        fadeOutEnabled = playerSettingsUiState.sleepTimerFadeOutEnabled,
         onOptionSelected = { option -> startSleepTimer(option) },
+        onFadeOutChanged = { enabled -> setSleepTimerFadeOutEnabled(enabled) },
         onClearTimer = { cancelSleepTimer() },
         onDismiss = { showSleepTimerModal = false },
     )
