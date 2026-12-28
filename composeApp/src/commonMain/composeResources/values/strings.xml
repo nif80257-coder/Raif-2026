@@ -2653,6 +2653,12 @@
     <string name="stream_info_subtitle_source_embedded">Embedded</string>
     <string name="stream_info_player_engine">Player Engine</string>
     <string name="stream_info_server">Server</string>
+    <string name="stream_info_copy">Copy details</string>
+    <string name="stream_info_copied">Stream details copied</string>
+    <string name="stream_info_provider">Provider</string>
+    <string name="stream_info_stream_name">Stream</string>
+    <string name="stream_info_video_codec">Video codec</string>
+    <string name="stream_info_audio_codec">Audio codec</string>
     <string name="settings_group_you">You</string>
     <string name="settings_group_look">Look</string>
     <string name="settings_group_watch">Media</string>

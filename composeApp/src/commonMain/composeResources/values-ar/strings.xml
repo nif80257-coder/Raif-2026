@@ -2619,6 +2619,12 @@
     <string name="stream_info_subtitle_source_embedded">مدمج</string>
     <string name="stream_info_player_engine">المشغل</string>
     <string name="stream_info_server">الخادم</string>
+    <string name="stream_info_copy">نسخ التفاصيل</string>
+    <string name="stream_info_copied">تم نسخ تفاصيل البث</string>
+    <string name="stream_info_provider">المزوّد</string>
+    <string name="stream_info_stream_name">البث</string>
+    <string name="stream_info_video_codec">تكويد الفيديو</string>
+    <string name="stream_info_audio_codec">تكويد الصوت</string>
     <string name="settings_group_you">أنت</string>
     <string name="settings_group_look">المظهر</string>
     <string name="settings_group_watch">الوسائط</string>

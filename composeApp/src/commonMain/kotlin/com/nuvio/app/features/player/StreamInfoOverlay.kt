@@ -1,5 +1,7 @@
 package com.nuvio.app.features.player
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -13,6 +15,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,11 +25,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.nuvio.app.core.ui.NuvioToastController
+import com.nuvio.app.core.ui.rememberClipboardCopier
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.roundToInt
@@ -45,6 +54,42 @@ internal fun StreamInfoOverlay(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val clipboardCopier = rememberClipboardCopier()
+    val haptic = LocalHapticFeedback.current
+    val copiedLabel = stringResource(Res.string.stream_info_copied)
+    val providerLabel = stringResource(Res.string.stream_info_provider)
+    val streamNameLabel = stringResource(Res.string.stream_info_stream_name)
+    val engineLabel = stringResource(Res.string.stream_info_player_engine)
+    val videoCodecLabel = stringResource(Res.string.stream_info_video_codec)
+    val resolutionLabel = stringResource(Res.string.stream_info_resolution)
+    val audioCodecLabel = stringResource(Res.string.stream_info_audio_codec)
+    val detailsText = buildString {
+        appendLine("$providerLabel: $addonName")
+        if (streamName.isNotBlank()) {
+            appendLine("$streamNameLabel: $streamName")
+        }
+        playbackEngine?.label?.takeIf { it.isNotBlank() }?.let {
+            appendLine("$engineLabel: $it")
+        }
+        mediaInfo.videoCodec?.takeIf { it.isNotBlank() }?.let {
+            appendLine("$videoCodecLabel: $it")
+        }
+        if (mediaInfo.videoWidth != null && mediaInfo.videoHeight != null) {
+            appendLine("$resolutionLabel: ${formatResolution(mediaInfo.videoWidth, mediaInfo.videoHeight)}")
+        }
+        mediaInfo.audioCodec?.takeIf { it.isNotBlank() }?.let {
+            appendLine("$audioCodecLabel: $it")
+        }
+    }.trimEnd()
+    val copyDetails = {
+        clipboardCopier.copy(detailsText) { written ->
+            if (written) {
+                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                NuvioToastController.show(copiedLabel)
+            }
+        }
+    }
+
     PlayerOverlayScaffold(
         visible = visible,
         onDismiss = onDismiss,
@@ -57,6 +102,29 @@ internal fun StreamInfoOverlay(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color.White.copy(alpha = 0.12f))
+                    .clickable(onClick = copyDetails)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ContentCopy,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = stringResource(Res.string.stream_info_copy),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = Color.White.copy(alpha = 0.85f),
+                )
+            }
+
             StreamInfoSection(stringResource(Res.string.stream_info_section_source)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (!addonLogo.isNullOrBlank()) {
