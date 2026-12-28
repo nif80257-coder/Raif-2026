@@ -228,6 +228,7 @@ internal class PlayerScreenRuntime(
     var showVideoSettingsModal by mutableStateOf(false)
     var showStreamInfo by mutableStateOf(false)
     var showSleepTimerModal by mutableStateOf(false)
+    var showSpeedMenu by mutableStateOf(false)
     var sleepTimerOption by mutableStateOf<PlayerSleepTimerOption?>(null)
     var sleepTimerRemainingMs by mutableStateOf<Long?>(null)
     var sleepTimerJob by mutableStateOf<Job?>(null)
@@ -237,7 +238,7 @@ internal class PlayerScreenRuntime(
     val isPanelOpen: Boolean
         get() = showAudioModal || showSubtitleModal || showVideoSettingsModal || showStreamInfo ||
             showPartyPanel || showSourcesPanel || showEpisodesPanel || showSubmitIntroModal ||
-            showSleepTimerModal
+            showSleepTimerModal || showSpeedMenu
     var partyBehind by mutableStateOf(false)
     var partyBehindMs by mutableStateOf<Long?>(null)
     var partyRateNudge: Float? = null

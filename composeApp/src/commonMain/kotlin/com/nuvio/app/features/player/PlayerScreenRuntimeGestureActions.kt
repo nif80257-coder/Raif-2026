@@ -266,17 +266,50 @@ internal fun PlayerScreenRuntime.cycleResizeMode() {
     controlsVisible = true
 }
 
-internal fun PlayerScreenRuntime.cyclePlaybackSpeed() {
-    if (partyBlocksControl()) return
-    val speeds = listOf(1f, 1.25f, 1.5f, 2f)
-    val current = playbackSnapshot.playbackSpeed
-    val next = speeds.firstOrNull { it > current + 0.01f } ?: speeds.first()
-    partyRateNudge = null
-    playerController?.setPlaybackSpeed(next)
-    publishPartyPlayback(rate = next)
-    showGestureMessage(formatPlaybackSpeedLabel(next))
+internal fun PlayerScreenRuntime.openPlaybackSpeedMenu() {
+    showSpeedMenu = true
     controlsVisible = true
 }
+
+internal fun PlayerScreenRuntime.selectPlaybackSpeed(speed: Float) {
+    if (partyBlocksControl()) {
+        showSpeedMenu = false
+        return
+    }
+    val normalized = normalizePlaybackSpeed(speed)
+    partyRateNudge = null
+    playerController?.setPlaybackSpeed(normalized)
+    publishPartyPlayback(rate = normalized)
+    playbackSpeedStorageKey?.let { key ->
+        PlaybackSpeedMemoryStorage.save(
+            profileId = profileId,
+            titleKey = key,
+            speed = playbackSpeedToRemember(normalized),
+        )
+    }
+    showGestureMessage(formatPlaybackSpeedLabel(normalized))
+    showSpeedMenu = false
+    controlsVisible = true
+}
+
+internal fun PlayerScreenRuntime.resetPlaybackSpeedForTitle() {
+    if (partyBlocksControl()) {
+        showSpeedMenu = false
+        return
+    }
+    playbackSpeedStorageKey?.let { key ->
+        PlaybackSpeedMemoryStorage.save(profileId = profileId, titleKey = key, speed = null)
+    }
+    partyRateNudge = null
+    playerController?.setPlaybackSpeed(PLAYBACK_SPEED_DEFAULT)
+    publishPartyPlayback(rate = PLAYBACK_SPEED_DEFAULT)
+    showGestureMessage(formatPlaybackSpeedLabel(PLAYBACK_SPEED_DEFAULT))
+    showSpeedMenu = false
+    controlsVisible = true
+}
+
+internal val PlayerScreenRuntime.playbackSpeedStorageKey: String?
+    get() = playbackSpeedMemoryKey(parentMetaId, title)
 
 internal fun PlayerScreenRuntime.activateHoldToSpeed() {
     if (!playerSettingsUiState.holdToSpeedEnabled) return

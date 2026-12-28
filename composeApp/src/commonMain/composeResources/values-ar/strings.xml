@@ -2825,6 +2825,7 @@
     <string name="player_sleep_timer_locked_title">تم إيقاف التشغيل</string>
     <string name="player_sleep_timer_locked_message">انتهت مدة مؤقت النوم.</string>
     <string name="player_sleep_timer_resume">متابعة المشاهدة</string>
+    <string name="player_speed_reset">إعادة الضبط إلى السرعة الافتراضية</string>
     <string name="favorites_title">المفضلة</string>
     <string name="favorites_count">%1$d عنصرًا</string>
     <string name="favorites_search_placeholder">ابحث في المفضلة</string>

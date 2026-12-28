@@ -395,7 +395,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             onSeekBack = { seekBy(-10_000L) },
             onSeekForward = { seekBy(10_000L) },
             onResizeModeClick = { cycleResizeMode() },
-            onSpeedClick = { cyclePlaybackSpeed() },
+            onSpeedClick = { openPlaybackSpeedMenu() },
             onSubtitleClick = {
                 refreshTracks()
                 showSubtitleModal = true
@@ -871,6 +871,16 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
         onOptionSelected = { option -> startSleepTimer(option) },
         onClearTimer = { cancelSleepTimer() },
         onDismiss = { showSleepTimerModal = false },
+    )
+    PlayerSpeedMenu(
+        visible = showSpeedMenu,
+        currentSpeed = playbackSnapshot.playbackSpeed,
+        onSpeedSelected = { speed -> selectPlaybackSpeed(speed) },
+        onReset = { resetPlaybackSpeedForTitle() },
+        onDismiss = {
+            showSpeedMenu = false
+            controlsVisible = true
+        },
     )
     if (sleepTimerLocked) {
         PlayerSleepTimerLockScreen(

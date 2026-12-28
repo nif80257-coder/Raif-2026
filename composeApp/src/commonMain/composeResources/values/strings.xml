@@ -2859,6 +2859,7 @@
     <string name="player_sleep_timer_locked_title">Playback stopped</string>
     <string name="player_sleep_timer_locked_message">Your sleep timer finished.</string>
     <string name="player_sleep_timer_resume">Resume watching</string>
+    <string name="player_speed_reset">Reset to default speed</string>
     <string name="favorites_title">Favorites</string>
     <string name="favorites_count">%1$d items</string>
     <string name="favorites_search_placeholder">Search favorites</string>

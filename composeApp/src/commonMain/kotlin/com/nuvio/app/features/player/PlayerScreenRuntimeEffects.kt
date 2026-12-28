@@ -245,6 +245,15 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
     BindAudioDelayEffects()
     BindAudioAmplificationEffects()
 
+    val speedMemoryKey = playbackSpeedMemoryKey(parentMetaId, title)
+    LaunchedEffect(playerController, speedMemoryKey, activePlaybackKey) {
+        val controller = playerController ?: return@LaunchedEffect
+        val rememberedSpeed = speedMemoryKey
+            ?.let { key -> PlaybackSpeedMemoryStorage.load(profileId, key) }
+            .let(::rememberedPlaybackSpeed)
+        controller.setPlaybackSpeed(rememberedSpeed)
+    }
+
     LaunchedEffect(selectedAddonSubtitleId, useCustomSubtitles, activeSourceUrl) {
         subtitleAutoSyncState = SubtitleAutoSyncUiState()
     }
