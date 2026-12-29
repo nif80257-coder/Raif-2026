@@ -2863,6 +2863,8 @@
     <string name="favorites_remove_message">هل تريد إزالة «%1$s» من المفضلة؟</string>
     <string name="favorites_remove">إزالة</string>
     <string name="compose_player_search_episodes_placeholder">ابحث في الحلقات</string>
+    <string name="compose_player_search_subtitles_placeholder">ابحث في الترجمات</string>
+    <string name="compose_player_search_subtitles_no_results">لا توجد ترجمات تطابق بحثك</string>
     <string name="compose_player_search_sources_placeholder">ابحث في المصادر</string>
     <string name="compose_player_search_results_count">%1$d نتيجة</string>
     <string name="compose_player_search_no_results">لا نتائج</string>

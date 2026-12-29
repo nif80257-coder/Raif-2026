@@ -117,6 +117,50 @@ internal fun buildSubtitleSelectionOptions(
     return builtInOptions + addonOptions
 }
 
+internal fun buildAllSubtitleSelectionOptions(
+    subtitleTracks: List<SubtitleTrack>,
+    addonSubtitles: List<AddonSubtitle>,
+): List<SubtitleSelectionOption> {
+    val builtInOptions = subtitleTracks.map(SubtitleSelectionOption::BuiltIn)
+    val seenAddonIds = mutableSetOf<String>()
+    val addonOptions = addonSubtitles
+        .map(SubtitleSelectionOption::Addon)
+        .filter { seenAddonIds.add(it.id) }
+    return builtInOptions + addonOptions
+}
+
+/** Filters subtitle options by language, release name or add-on name as the viewer types. */
+internal fun filterSubtitleSelectionOptions(
+    options: List<SubtitleSelectionOption>,
+    query: String,
+    languageLabel: (String?) -> String,
+): List<SubtitleSelectionOption> {
+    val normalized = query.trim()
+    if (normalized.isEmpty()) return options
+    return options.filter { option ->
+        subtitleSelectionOptionSearchText(option, languageLabel).contains(normalized, ignoreCase = true)
+    }
+}
+
+private fun subtitleSelectionOptionSearchText(
+    option: SubtitleSelectionOption,
+    languageLabel: (String?) -> String,
+): String = when (option) {
+    is SubtitleSelectionOption.BuiltIn -> listOfNotNull(
+        option.track.label,
+        option.track.language,
+        languageLabel(option.track.language),
+    ).filter(String::isNotBlank).joinToString(" ")
+
+    is SubtitleSelectionOption.Addon -> listOfNotNull(
+        option.subtitle.addonName,
+        option.subtitle.language,
+        languageLabel(option.subtitle.language),
+        option.subtitle.label,
+        option.subtitle.display,
+    ).filter(String::isNotBlank).joinToString(" ")
+}
+
 internal fun subtitleOptionsRailEmptyContent(
     selectedLanguageKey: String,
     hasAvailableLanguages: Boolean,

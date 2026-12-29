@@ -157,6 +157,50 @@ class SubtitleSelectionModelTest {
         )
     }
 
+    @Test
+    fun subtitleSearchMatchesLanguageReleaseAndAddonName() {
+        val arabic = addonSubtitle(
+            id = "ar-release",
+            language = "ar",
+            display = "Arabic — BluRay 1080p",
+        ).copy(addonName = "OpenSubtitles")
+        val english = addonSubtitle(
+            id = "en-release",
+            language = "en",
+            display = "English — WEB-DL",
+        ).copy(addonName = "SubDL")
+        val options = buildAllSubtitleSelectionOptions(
+            subtitleTracks = listOf(subtitleTrack(index = 0, language = "fr", label = "French embedded")),
+            addonSubtitles = listOf(arabic, english, arabic),
+        )
+        val label = { code: String? ->
+            when (code) {
+                "ar" -> "العربية"
+                "en" -> "English"
+                "fr" -> "Français"
+                else -> code.orEmpty()
+            }
+        }
+
+        assertEquals(options, filterSubtitleSelectionOptions(options, "  ", label))
+        assertEquals(
+            listOf(SubtitleSelectionOption.Addon(arabic)),
+            filterSubtitleSelectionOptions(options, "العربية", label),
+        )
+        assertEquals(
+            listOf(SubtitleSelectionOption.Addon(arabic)),
+            filterSubtitleSelectionOptions(options, "BluRay", label),
+        )
+        assertEquals(
+            listOf(SubtitleSelectionOption.Addon(english)),
+            filterSubtitleSelectionOptions(options, "SubDL", label),
+        )
+        assertEquals(
+            listOf(SubtitleSelectionOption.BuiltIn(subtitleTrack(index = 0, language = "fr", label = "French embedded"))),
+            filterSubtitleSelectionOptions(options, "French", label),
+        )
+    }
+
     private fun subtitleTrack(
         index: Int,
         language: String,

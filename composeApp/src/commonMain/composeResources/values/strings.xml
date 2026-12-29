@@ -2897,6 +2897,8 @@
     <string name="favorites_remove_message">Remove “%1$s” from your favorites?</string>
     <string name="favorites_remove">Remove</string>
     <string name="compose_player_search_episodes_placeholder">Search episodes</string>
+    <string name="compose_player_search_subtitles_placeholder">Search subtitles</string>
+    <string name="compose_player_search_subtitles_no_results">No subtitles match your search</string>
     <string name="compose_player_search_sources_placeholder">Search sources</string>
     <string name="compose_player_search_results_count">%1$d results</string>
     <string name="compose_player_search_no_results">No results</string>

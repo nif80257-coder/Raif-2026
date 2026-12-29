@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,6 +56,8 @@ import nuvio.composeapp.generated.resources.compose_player_built_in
 import nuvio.composeapp.generated.resources.compose_player_fetch_subtitles
 import nuvio.composeapp.generated.resources.compose_player_languages
 import nuvio.composeapp.generated.resources.compose_player_none
+import nuvio.composeapp.generated.resources.compose_player_search_subtitles_placeholder
+import nuvio.composeapp.generated.resources.compose_player_search_subtitles_no_results
 import nuvio.composeapp.generated.resources.compose_player_style
 import nuvio.composeapp.generated.resources.compose_player_subtitles
 import nuvio.composeapp.generated.resources.player_subtitle_from_file
@@ -134,10 +137,43 @@ internal fun SubtitleModalContent(
         )
     }
     var pendingOptionId by remember(active) { mutableStateOf<String?>(playbackOptionId) }
+    var subtitleSearchQuery by remember(active) { mutableStateOf("") }
     val options = remember(activeLanguageKey, subtitleStructureKey, addonStructureKey) {
         buildSubtitleSelectionOptions(activeLanguageKey, subtitleTracks, addonSubtitles)
     }
-    val keyedOptions = remember(options) { options.withDuplicateSafeLazyKeys { it.id } }
+    val allOptions = remember(subtitleStructureKey, addonStructureKey) {
+        buildAllSubtitleSelectionOptions(subtitleTracks, addonSubtitles)
+    }
+    val subtitleLanguageCodesKey = remember(subtitleStructureKey, addonStructureKey) {
+        buildList {
+            subtitleTracks.forEach { track -> track.language?.let(::add) }
+            addonSubtitles.forEach { subtitle -> add(subtitle.language) }
+        }.map(String::trim).filter(String::isNotBlank).distinct().sorted().joinToString("|")
+    }
+    val subtitleLanguageLabels by produceState<Map<String, String>>(
+        initialValue = emptyMap(),
+        subtitleLanguageCodesKey,
+    ) {
+        val codes = subtitleLanguageCodesKey.split('|').filter(String::isNotBlank)
+        value = codes.associateWith { code -> getLanguageLabelForCode(code) }
+    }
+    val subtitleSearchActive = subtitleSearchQuery.isNotBlank()
+    val visibleOptions = remember(
+        subtitleSearchActive,
+        subtitleSearchQuery,
+        options,
+        allOptions,
+        subtitleLanguageLabels,
+    ) {
+        if (subtitleSearchActive) {
+            filterSubtitleSelectionOptions(allOptions, subtitleSearchQuery) { code ->
+                subtitleLanguageLabels[code] ?: code.orEmpty()
+            }
+        } else {
+            options
+        }
+    }
+    val keyedOptions = remember(visibleOptions) { visibleOptions.withDuplicateSafeLazyKeys { it.id } }
     val selectedOptionId = pendingOptionId ?: playbackOptionId
     val languageListState = rememberLazyListState()
     val optionsListState = rememberLazyListState()
@@ -228,8 +264,27 @@ internal fun SubtitleModalContent(
                     title = stringResource(Res.string.compose_player_subtitles),
                     width = 300.dp,
                 ) {
+                    val showSearchField = allOptions.isNotEmpty() || subtitleSearchActive
+                    if (showSearchField) {
+                        PlayerPanelSearchField(
+                            value = subtitleSearchQuery,
+                            onValueChange = { subtitleSearchQuery = it },
+                            placeholder = stringResource(Res.string.compose_player_search_subtitles_placeholder),
+                        )
+                    }
+                    val optionsMaxHeight = if (showSearchField) {
+                        (railMaxHeight - 56.dp).coerceAtLeast(120.dp)
+                    } else {
+                        railMaxHeight
+                    }
                     when {
-                        options.isEmpty() -> {
+                        subtitleSearchActive && visibleOptions.isEmpty() -> {
+                            SubtitleRailEmptyState(
+                                text = stringResource(Res.string.compose_player_search_subtitles_no_results),
+                            )
+                        }
+
+                        visibleOptions.isEmpty() -> {
                             when (
                                 subtitleOptionsRailEmptyContent(
                                     selectedLanguageKey = activeLanguageKey,
@@ -259,7 +314,7 @@ internal fun SubtitleModalContent(
                         else -> {
                             LazyColumn(
                                 state = optionsListState,
-                                modifier = Modifier.heightIn(max = railMaxHeight),
+                                modifier = Modifier.heightIn(max = optionsMaxHeight),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                                 contentPadding = PaddingValues(vertical = 8.dp),
                             ) {
