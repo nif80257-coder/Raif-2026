@@ -118,6 +118,15 @@ internal actual object EpisodeReleaseNotificationPlatform {
         UNUserNotificationCenter.currentNotificationCenter().addNotificationRequest(notificationRequest) { _ -> }
     }
 
+    actual suspend fun showImmediateNotification(request: EpisodeReleaseNotificationRequest) {
+        val notificationRequest = UNNotificationRequest.requestWithIdentifier(
+            identifier = request.requestId,
+            content = buildNotificationContent(request),
+            trigger = null,
+        )
+        UNUserNotificationCenter.currentNotificationCenter().addNotificationRequest(notificationRequest) { _ -> }
+    }
+
     private fun trackedScheduledIds(): List<String> =
         NSUserDefaults.standardUserDefaults
             .stringForKey(ProfileScopedKey.of(scheduledIdsKey))

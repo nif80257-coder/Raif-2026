@@ -1,11 +1,18 @@
 package com.nuvio.app.features.downloads
 
+import com.nuvio.app.core.concurrent.runCatchingCancellable
+import com.nuvio.app.core.deeplink.buildDownloadsDeepLinkUrl
+import com.nuvio.app.core.i18n.localizedSeasonEpisodeCode
 import com.nuvio.app.core.i18n.localizedUiText
 import com.nuvio.app.core.network.NetworkConnectionMonitor
 import com.nuvio.app.core.network.NetworkConnectionType
+import com.nuvio.app.core.sync.AppForegroundMonitor
+import com.nuvio.app.features.notifications.EpisodeReleaseNotificationPlatform
+import com.nuvio.app.features.notifications.EpisodeReleaseNotificationRequest
 import com.nuvio.app.features.player.SubtitleRequestExtras
 import com.nuvio.app.features.player.addonSubtitleRequests
 import com.nuvio.app.features.streams.StreamItem
+import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -50,11 +57,18 @@ object DownloadsRepository {
     private val _wifiOnlyEnabled = MutableStateFlow(false)
     val wifiOnlyEnabled: StateFlow<Boolean> = _wifiOnlyEnabled.asStateFlow()
 
+    private val _notifyOnCompleteEnabled = MutableStateFlow(false)
+    val notifyOnCompleteEnabled: StateFlow<Boolean> = _notifyOnCompleteEnabled.asStateFlow()
+
+    private val _notifyOnCompleteError = MutableStateFlow<String?>(null)
+    val notifyOnCompleteError: StateFlow<String?> = _notifyOnCompleteError.asStateFlow()
+
     private val _downloadSortOrder = MutableStateFlow(DownloadSortOption.NewestFirst)
     val downloadSortOrder: StateFlow<DownloadSortOption> = _downloadSortOrder.asStateFlow()
 
     private val networkScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var networkMonitorStarted = false
+    private val notificationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     fun ensureLoaded() {
         if (hasLoaded) return
@@ -77,6 +91,9 @@ object DownloadsRepository {
         _hasUnseenCompleted.value = false
         _wifiOnlyEnabled.value = false
         DownloadsStorage.saveWifiOnlyEnabled(false)
+        _notifyOnCompleteEnabled.value = false
+        _notifyOnCompleteError.value = null
+        DownloadsStorage.saveNotifyOnCompleteEnabled(false)
         _downloadSortOrder.value = DownloadSortOption.NewestFirst
         DownloadsStorage.saveSortOrder(DownloadSortOption.NewestFirst.name)
         _uiState.value = DownloadsUiState()
@@ -377,6 +394,36 @@ object DownloadsRepository {
         }
     }
 
+    /** Sends a local notification when a download finishes while the app is in the background. */
+    fun setNotifyOnCompleteEnabled(enabled: Boolean) {
+        ensureLoaded()
+        _notifyOnCompleteError.value = null
+        if (!enabled) {
+            _notifyOnCompleteEnabled.value = false
+            DownloadsStorage.saveNotifyOnCompleteEnabled(false)
+            return
+        }
+        if (_notifyOnCompleteEnabled.value) return
+
+        _notifyOnCompleteEnabled.value = true
+        notificationScope.launch {
+            val granted = runCatchingCancellable {
+                EpisodeReleaseNotificationPlatform.requestAuthorization()
+            }.getOrDefault(false)
+            if (granted) {
+                if (_notifyOnCompleteEnabled.value) {
+                    DownloadsStorage.saveNotifyOnCompleteEnabled(true)
+                }
+            } else {
+                _notifyOnCompleteEnabled.value = false
+                DownloadsStorage.saveNotifyOnCompleteEnabled(false)
+                _notifyOnCompleteError.value = runCatchingCancellable {
+                    getString(Res.string.downloads_notify_on_complete_permission_denied)
+                }.getOrNull()
+            }
+        }
+    }
+
     /** The order completed downloads are shown in; the active section keeps its own order. */
     fun setDownloadSortOrder(option: DownloadSortOption) {
         ensureLoaded()
@@ -500,6 +547,8 @@ object DownloadsRepository {
         hasLoaded = true
         _wifiOnlyEnabled.value = DownloadsStorage.loadWifiOnlyEnabled() == true
         if (_wifiOnlyEnabled.value) ensureNetworkMonitorStarted()
+        _notifyOnCompleteEnabled.value = DownloadsStorage.loadNotifyOnCompleteEnabled() == true
+        _notifyOnCompleteError.value = null
         _downloadSortOrder.value = DownloadsStorage.loadSortOrder()
             ?.let { stored -> DownloadSortOption.entries.firstOrNull { it.name == stored } }
             ?: DownloadSortOption.NewestFirst
@@ -700,13 +749,65 @@ object DownloadsRepository {
 
     private fun publish(items: List<DownloadItem>, notifyPlatform: Boolean = true) {
         val previousStatuses = _uiState.value.items.associate { it.id to it.status }
-        if (items.any { it.status == DownloadStatus.Completed && previousStatuses[it.id].let { status -> status != null && status != DownloadStatus.Completed } }) {
+        val newlyCompleted = items.filter { item ->
+            item.status == DownloadStatus.Completed &&
+                previousStatuses[item.id].let { status -> status != null && status != DownloadStatus.Completed }
+        }
+        if (newlyCompleted.isNotEmpty()) {
             _hasUnseenCompleted.value = true
+            notifyCompletedDownloadsInBackground(newlyCompleted)
         }
         _uiState.value = DownloadsUiState(
             items = items,
         )
         if (notifyPlatform) notifyLiveStatusPlatform()
+    }
+
+    private fun notifyCompletedDownloadsInBackground(items: List<DownloadItem>) {
+        if (!shouldNotifyDownloadCompleted(_notifyOnCompleteEnabled.value, AppForegroundMonitor.isInBackground())) {
+            return
+        }
+        notificationScope.launch {
+            val authorized = runCatchingCancellable {
+                EpisodeReleaseNotificationPlatform.notificationsAuthorized()
+            }.getOrDefault(false)
+            if (!authorized) return@launch
+
+            val completedLabel = runCatchingCancellable {
+                getString(Res.string.downloads_completed_notification_body)
+            }.getOrDefault("Download completed")
+
+            items.forEach { item ->
+                val episodeCode = if (item.isEpisode) {
+                    localizedSeasonEpisodeCode(item.seasonNumber, item.episodeNumber)
+                } else {
+                    null
+                }
+                val body = if (!episodeCode.isNullOrBlank()) {
+                    runCatchingCancellable {
+                        getString(Res.string.downloads_completed_notification_episode_body, episodeCode)
+                    }.getOrElse { "$episodeCode • $completedLabel" }
+                } else {
+                    completedLabel
+                }
+                runCatchingCancellable {
+                    EpisodeReleaseNotificationPlatform.showImmediateNotification(
+                        EpisodeReleaseNotificationRequest(
+                            requestId = "download-complete-${item.id}-${item.updatedAtEpochMs}",
+                            notificationTitle = downloadCompletionNotificationTitle(
+                                title = item.title,
+                                episodeTitle = item.episodeTitle,
+                                fileName = item.fileName,
+                            ),
+                            notificationBody = body,
+                            releaseDateIso = CurrentDateProvider.todayIsoDate(),
+                            deepLinkUrl = buildDownloadsDeepLinkUrl(),
+                            backdropUrl = null,
+                        ),
+                    )
+                }
+            }
+        }
     }
 
     private fun notifyLiveStatusPlatform() {

@@ -78,6 +78,12 @@ fun DownloadsScreen(
     val wifiOnlyEnabled by remember {
         DownloadsRepository.wifiOnlyEnabled
     }.collectAsStateWithLifecycle()
+    val notifyOnCompleteEnabled by remember {
+        DownloadsRepository.notifyOnCompleteEnabled
+    }.collectAsStateWithLifecycle()
+    val notifyOnCompleteError by remember {
+        DownloadsRepository.notifyOnCompleteError
+    }.collectAsStateWithLifecycle()
     val sortOption by remember {
         DownloadsRepository.downloadSortOrder
     }.collectAsStateWithLifecycle()
@@ -308,6 +314,9 @@ fun DownloadsScreen(
         DownloadSettingsSheet(
             wifiOnlyEnabled = wifiOnlyEnabled,
             onWifiOnlyChanged = DownloadsRepository::setWifiOnlyEnabled,
+            notifyOnCompleteEnabled = notifyOnCompleteEnabled,
+            notifyOnCompleteError = notifyOnCompleteError,
+            onNotifyOnCompleteChanged = DownloadsRepository::setNotifyOnCompleteEnabled,
             onDismiss = { showSettings = false },
         )
     }

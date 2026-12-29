@@ -729,6 +729,11 @@
     <string name="downloads_settings_title">إعدادات التنزيل</string>
     <string name="downloads_wifi_only_title">التنزيل عبر Wi-Fi فقط</string>
     <string name="downloads_wifi_only_description">تنتظر التنزيلات على بيانات الجوال وتستأنف عند عودة Wi-Fi.</string>
+    <string name="downloads_notify_on_complete_title">الإشعار عند اكتمال التنزيل</string>
+    <string name="downloads_notify_on_complete_description">يرسل إشعارًا عند اكتمال التنزيل أثناء وجود التطبيق في الخلفية.</string>
+    <string name="downloads_notify_on_complete_permission_denied">اسمح بالإشعارات لتطبيق Řaif من الإعدادات لتصلك تنبيهات التنزيل.</string>
+    <string name="downloads_completed_notification_body">اكتمل التنزيل</string>
+    <string name="downloads_completed_notification_episode_body">%1$s • اكتمل التنزيل</string>
     <string name="downloads_storage_summary">التنزيلات %1$s · المساحة المتاحة %2$s</string>
     <string name="downloads_cleanup_action">تنظيف</string>
     <string name="downloads_cleanup_title">تنظيف التنزيلات</string>

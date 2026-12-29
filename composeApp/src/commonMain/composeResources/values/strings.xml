@@ -734,6 +734,11 @@
     <string name="downloads_settings_title">Download settings</string>
     <string name="downloads_wifi_only_title">Download on Wi-Fi only</string>
     <string name="downloads_wifi_only_description">Downloads wait on cellular and resume when Wi-Fi returns.</string>
+    <string name="downloads_notify_on_complete_title">Notify when a download finishes</string>
+    <string name="downloads_notify_on_complete_description">Sends a notification when a download finishes while the app is in the background.</string>
+    <string name="downloads_notify_on_complete_permission_denied">Allow notifications for Řaif in Settings to get download alerts.</string>
+    <string name="downloads_completed_notification_body">Download completed</string>
+    <string name="downloads_completed_notification_episode_body">%1$s • Download completed</string>
     <string name="downloads_storage_summary">Downloads %1$s · Free space %2$s</string>
     <string name="downloads_cleanup_action">Clean up</string>
     <string name="downloads_cleanup_title">Clean up downloads</string>

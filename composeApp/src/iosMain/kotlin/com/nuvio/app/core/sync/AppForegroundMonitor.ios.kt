@@ -39,4 +39,7 @@ internal actual object AppForegroundMonitor {
             NSNotificationCenter.defaultCenter.removeObserver(backgroundObserver)
         }
     }.distinctUntilChanged()
+
+    actual fun isInBackground(): Boolean =
+        UIApplication.sharedApplication.applicationState != UIApplicationState.UIApplicationStateActive
 }

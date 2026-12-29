@@ -9,4 +9,5 @@ internal enum class AppVisibility {
 
 internal expect object AppForegroundMonitor {
     fun events(): Flow<AppVisibility>
+    fun isInBackground(): Boolean
 }

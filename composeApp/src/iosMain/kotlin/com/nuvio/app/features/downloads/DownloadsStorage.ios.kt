@@ -6,6 +6,7 @@ import platform.Foundation.NSUserDefaults
 internal actual object DownloadsStorage {
     private const val payloadKey = "downloads_payload"
     private const val wifiOnlyKey = "downloads_wifi_only"
+    private const val notifyOnCompleteKey = "downloads_notify_on_complete"
     private const val sortOrderKey = "downloads_sort_order"
 
     actual fun loadPayload(): String? =
@@ -26,6 +27,20 @@ internal actual object DownloadsStorage {
         NSUserDefaults.standardUserDefaults.setObject(
             if (enabled) "1" else "0",
             forKey = ProfileScopedKey.of(wifiOnlyKey),
+        )
+    }
+
+    actual fun loadNotifyOnCompleteEnabled(): Boolean? =
+        when (NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(notifyOnCompleteKey))) {
+            "1" -> true
+            "0" -> false
+            else -> null
+        }
+
+    actual fun saveNotifyOnCompleteEnabled(enabled: Boolean) {
+        NSUserDefaults.standardUserDefaults.setObject(
+            if (enabled) "1" else "0",
+            forKey = ProfileScopedKey.of(notifyOnCompleteKey),
         )
     }
 

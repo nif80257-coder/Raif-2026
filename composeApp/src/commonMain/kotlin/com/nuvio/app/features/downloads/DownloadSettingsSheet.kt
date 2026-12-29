@@ -26,6 +26,8 @@ import com.nuvio.app.core.ui.nuvio
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_done
+import nuvio.composeapp.generated.resources.downloads_notify_on_complete_description
+import nuvio.composeapp.generated.resources.downloads_notify_on_complete_title
 import nuvio.composeapp.generated.resources.downloads_settings_title
 import nuvio.composeapp.generated.resources.downloads_wifi_only_description
 import nuvio.composeapp.generated.resources.downloads_wifi_only_title
@@ -36,6 +38,9 @@ import org.jetbrains.compose.resources.stringResource
 internal fun DownloadSettingsSheet(
     wifiOnlyEnabled: Boolean,
     onWifiOnlyChanged: (Boolean) -> Unit,
+    notifyOnCompleteEnabled: Boolean,
+    notifyOnCompleteError: String?,
+    onNotifyOnCompleteChanged: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
@@ -50,36 +55,67 @@ internal fun DownloadSettingsSheet(
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
         )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(Res.string.downloads_wifi_only_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.nuvio.colors.textPrimary,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = stringResource(Res.string.downloads_wifi_only_description),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.nuvio.colors.textSecondary,
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Switch(
-                checked = wifiOnlyEnabled,
-                onCheckedChange = onWifiOnlyChanged,
-            )
-        }
+        DownloadSettingSwitchRow(
+            title = stringResource(Res.string.downloads_wifi_only_title),
+            description = stringResource(Res.string.downloads_wifi_only_description),
+            checked = wifiOnlyEnabled,
+            onCheckedChange = onWifiOnlyChanged,
+        )
+        DownloadSettingSwitchRow(
+            title = stringResource(Res.string.downloads_notify_on_complete_title),
+            description = stringResource(Res.string.downloads_notify_on_complete_description),
+            checked = notifyOnCompleteEnabled,
+            onCheckedChange = onNotifyOnCompleteChanged,
+            errorMessage = notifyOnCompleteError,
+        )
         NuvioPrimaryButton(
             text = stringResource(Res.string.action_done),
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
             onClick = dismiss,
+        )
+    }
+}
+
+@Composable
+private fun DownloadSettingSwitchRow(
+    title: String,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    errorMessage: String? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.nuvio.colors.textPrimary,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.nuvio.colors.textSecondary,
+            )
+            if (!errorMessage.isNullOrBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
         )
     }
 }
