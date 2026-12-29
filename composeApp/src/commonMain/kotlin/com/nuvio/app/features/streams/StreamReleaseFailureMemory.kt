@@ -5,6 +5,8 @@ import com.nuvio.app.features.addons.AddonStorage
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -61,6 +63,15 @@ internal object StreamReleaseFailureMemory {
             .keys
     }
 
+    /** How many releases of [profileId] are still resting inside the failure window. */
+    fun restedReleaseCount(
+        profileId: Int,
+        nowMs: Long = EpisodeReleaseDatePlatform.nowEpochMs(),
+    ): Int = countRestedReleases(flowFor(profileId).value, nowMs)
+
+    /** The stored failures of [profileId], so a settings screen keeps its count current. */
+    fun failureRecords(profileId: Int): StateFlow<Map<String, Long>> = flowFor(profileId).asStateFlow()
+
     fun recordFailure(
         profileId: Int,
         releaseKey: String,
@@ -76,9 +87,10 @@ internal object StreamReleaseFailureMemory {
         AddonStorage.saveStartupCache(profileId, CacheName, encode(next))
     }
 
-    /** Forgets every failed release, used when the profile's own data is cleared. */
+    /** Forgets every failed release, used when the profile's own data is cleared or the viewer asks. */
     fun clear(profileId: Int) {
-        synchronized(lock) { flowsByProfile.remove(profileId) }
+        val existing = synchronized(lock) { flowsByProfile.remove(profileId) }
+        existing?.value = emptyMap()
         AddonStorage.saveStartupCache(profileId, CacheName, "{}")
     }
 
@@ -113,6 +125,19 @@ internal fun releaseFailureIsRested(
     nowMs: Long,
     restDurationMs: Long = StreamReleaseFailureMemory.RestDurationMs,
 ): Boolean = nowMs - failedAtMs < restDurationMs
+
+/** Releases in [stored] whose failure is still inside the rest window at [nowMs]. */
+internal fun countRestedReleases(
+    stored: Map<String, Long>,
+    nowMs: Long,
+    restDurationMs: Long = StreamReleaseFailureMemory.RestDurationMs,
+): Int = stored.values.count { failedAtMs ->
+    releaseFailureIsRested(
+        failedAtMs = failedAtMs,
+        nowMs = nowMs,
+        restDurationMs = restDurationMs,
+    )
+}
 
 /**
  * The rows of each group with the releases that already failed moved to the end.

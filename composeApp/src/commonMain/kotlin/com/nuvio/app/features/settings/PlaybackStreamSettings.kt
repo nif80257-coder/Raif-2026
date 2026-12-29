@@ -14,6 +14,7 @@ import com.nuvio.app.core.ui.DialogButton
 import com.nuvio.app.core.ui.DialogButtons
 import com.nuvio.app.core.ui.DialogOption
 import com.nuvio.app.core.ui.DialogSurface
+import com.nuvio.app.core.ui.NuvioStatusModal
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -35,8 +36,10 @@ import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.STREAM_AUTO_PLAY_TIMEOUT_VALUES
 import com.nuvio.app.features.plugins.PluginsUiState
 import com.nuvio.app.features.plugins.PluginRepository
+import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.streams.StreamAutoPlayMode
 import com.nuvio.app.features.streams.StreamAutoPlaySource
+import com.nuvio.app.features.streams.StreamReleaseFailureMemory
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -53,6 +56,14 @@ internal fun PlaybackStreamSettings(
     var showAutoPlayAddonSelectionDialog by remember { mutableStateOf(false) }
     var showAutoPlayPluginSelectionDialog by remember { mutableStateOf(false) }
     var showAutoPlayRegexDialog by remember { mutableStateOf(false) }
+    var showForgetFailedReleasesDialog by remember { mutableStateOf(false) }
+    val profileId = ProfileRepository.activeProfileId
+    val failureRecords by remember(profileId) {
+        StreamReleaseFailureMemory.failureRecords(profileId)
+    }.collectAsStateWithLifecycle()
+    val restedReleaseCount = remember(profileId, failureRecords) {
+        StreamReleaseFailureMemory.restedReleaseCount(profileId)
+    }
     val pluginsEnabled = AppFeaturePolicy.pluginsEnabled
     val addonUiState by AddonRepository.uiState.collectAsStateWithLifecycle()
     val pluginUiState = if (pluginsEnabled) {
@@ -91,6 +102,23 @@ internal fun PlaybackStreamSettings(
                     checked = settings.streamWarmTopLinkEnabled,
                     isTablet = isTablet,
                     onCheckedChange = PlayerSettingsRepository::setStreamWarmTopLinkEnabled,
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.settings_playback_forget_failed_releases_title),
+                    description = when {
+                        restedReleaseCount == 0 ->
+                            stringResource(Res.string.settings_playback_forget_failed_releases_none)
+                        restedReleaseCount == 1 ->
+                            stringResource(Res.string.settings_playback_forget_failed_releases_count_one)
+                        else -> stringResource(
+                            Res.string.settings_playback_forget_failed_releases_count,
+                            restedReleaseCount,
+                        )
+                    },
+                    enabled = restedReleaseCount > 0,
+                    isTablet = isTablet,
+                    onClick = { showForgetFailedReleasesDialog = true },
                 )
             }
         }
@@ -298,6 +326,21 @@ internal fun PlaybackStreamSettings(
                 showAutoPlayRegexDialog = false
             },
             onDismiss = { showAutoPlayRegexDialog = false },
+        )
+    }
+
+    if (showForgetFailedReleasesDialog) {
+        NuvioStatusModal(
+            title = stringResource(Res.string.settings_playback_forget_failed_releases_confirm_title),
+            message = stringResource(Res.string.settings_playback_forget_failed_releases_confirm_message),
+            isVisible = true,
+            confirmText = stringResource(Res.string.action_clear),
+            dismissText = stringResource(Res.string.action_cancel),
+            onConfirm = {
+                StreamReleaseFailureMemory.clear(profileId)
+                showForgetFailedReleasesDialog = false
+            },
+            onDismiss = { showForgetFailedReleasesDialog = false },
         )
     }
 }

@@ -63,6 +63,19 @@ class StreamReleaseFailureMemoryTest {
     }
 
     @Test
+    fun `resting count only includes releases inside the rest window`() {
+        val nowMs = 10_000_000L
+        val stored = mapOf(
+            "current" to nowMs - 60_000L,
+            "expired" to nowMs - StreamReleaseFailureMemory.RestDurationMs,
+            "future" to nowMs + 60_000L,
+        )
+
+        assertEquals(2, countRestedReleases(stored, nowMs))
+        assertEquals(0, countRestedReleases(emptyMap(), nowMs))
+    }
+
+    @Test
     fun `a failed release moves below the copies that have not failed`() {
         val failed = stream(
             label = "1080p",

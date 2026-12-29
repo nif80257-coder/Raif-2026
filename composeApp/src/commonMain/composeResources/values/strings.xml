@@ -1294,6 +1294,12 @@
     <string name="settings_playback_render_mode_overlay_description">Renders subtitles on a separate surface layer. Preserves HDR output. Subtitle timing may not be perfectly accurate on some devices.</string>
     <string name="settings_playback_reuse_last_link">Reuse Last Link</string>
     <string name="settings_playback_reuse_last_link_description">Auto-play your last working stream for this same movie/episode when cache is still valid</string>
+    <string name="settings_playback_forget_failed_releases_title">Forget releases marked as not working</string>
+    <string name="settings_playback_forget_failed_releases_none">No releases are resting right now</string>
+    <string name="settings_playback_forget_failed_releases_count_one">1 release is resting right now</string>
+    <string name="settings_playback_forget_failed_releases_count">%1$d releases are resting right now</string>
+    <string name="settings_playback_forget_failed_releases_confirm_title">Clear failure memory?</string>
+    <string name="settings_playback_forget_failed_releases_confirm_message">Releases marked as not working for this profile will be offered in their normal order again. Your sources stay untouched.</string>
     <string name="settings_playback_warm_top_link">Warm the Top Link</string>
     <string name="settings_playback_warm_top_link_description">Reach the first source link as soon as the list appears, so playback skips the address lookup and connection wait. Torrents and links the app still has to unlock are never contacted ahead of time</string>
     <string name="settings_playback_secondary_audio_language">Secondary Audio Language</string>
