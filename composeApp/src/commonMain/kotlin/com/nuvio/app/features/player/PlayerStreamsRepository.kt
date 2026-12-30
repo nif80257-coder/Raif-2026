@@ -61,6 +61,8 @@ object PlayerStreamsRepository {
     val sourceState: StateFlow<StreamsUiState> = _sourceState.asStateFlow()
     private var sourceJob: Job? = null
     private var sourceRequestKey: String? = null
+    private var sourceFilterProfileId: Int? = null
+    private var sourceFilterTitleKey: String? = null
 
     // episode streams panel
     private val _episodeStreamsState = MutableStateFlow(StreamsUiState())
@@ -76,6 +78,10 @@ object PlayerStreamsRepository {
         episode: Int? = null,
         forceRefresh: Boolean = false,
     ) {
+        val profileId = ProfileRepository.activeProfileId
+        val titleKey = providerFilterTitleKey(type, parentMetaId, videoId)
+        sourceFilterProfileId = profileId
+        sourceFilterTitleKey = titleKey
         fetchStreams(
             type = type,
             videoId = videoId,
@@ -88,6 +94,7 @@ object PlayerStreamsRepository {
             setRequestKey = { sourceRequestKey = it },
             jobHolder = { sourceJob },
             setJob = { sourceJob = it },
+            initialSelectedFilter = titleKey?.let { PlayerProviderFilterMemory.load(profileId, it) },
         )
     }
 
@@ -164,6 +171,9 @@ object PlayerStreamsRepository {
 
     fun selectSourceFilter(addonId: String?) {
         _sourceState.update { it.copy(selectedFilter = addonId) }
+        val titleKey = sourceFilterTitleKey ?: return
+        val profileId = sourceFilterProfileId ?: ProfileRepository.activeProfileId
+        PlayerProviderFilterMemory.save(profileId, titleKey, addonId)
     }
 
     fun selectEpisodeStreamsFilter(addonId: String?) {
@@ -181,6 +191,8 @@ object PlayerStreamsRepository {
         PluginRepository.setLocalPluginSearchPaused(true)
         sourceJob?.cancel()
         sourceRequestKey = null
+        sourceFilterTitleKey = null
+        sourceFilterProfileId = null
         _sourceState.value = StreamsUiState()
         StreamLinkWarmer.cancel()
         clearEpisodeStreams()
@@ -198,6 +210,7 @@ object PlayerStreamsRepository {
         setRequestKey: (String?) -> Unit,
         jobHolder: () -> Job?,
         setJob: (Job) -> Unit,
+        initialSelectedFilter: String? = null,
     ) {
         val pluginUiState = if (AppFeaturePolicy.pluginsEnabled) {
             PluginRepository.initialize()
@@ -239,6 +252,7 @@ object PlayerStreamsRepository {
                 groups = listOf(presentedGroup),
                 activeAddonIds = setOf("embedded"),
                 isAnyLoading = false,
+                selectedFilter = restoredProviderFilter(initialSelectedFilter, listOf(presentedGroup.addonId)),
             )
             return
         }
@@ -354,6 +368,7 @@ object PlayerStreamsRepository {
             groups = initialGroups,
             activeAddonIds = initialGroups.map { it.addonId }.toSet(),
             isAnyLoading = isInitiallyLoading,
+            selectedFilter = restoredProviderFilter(initialSelectedFilter, initialGroups.map { it.addonId }),
         )
 
         // Read here, on the caller's thread: the settings screen mutates these caches on the main

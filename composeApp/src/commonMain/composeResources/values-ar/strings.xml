@@ -529,6 +529,7 @@
     <string name="compose_player_outline_color">لون الحدود</string>
     <string name="compose_player_panel_episodes">الحلقات</string>
     <string name="compose_player_panel_sources">المصادر</string>
+    <string name="compose_player_active_provider">المزوّد: %1$s</string>
     <string name="compose_player_chapters">الفصول</string>
     <string name="compose_player_panel_chapters">الفصول (%1$d)</string>
     <string name="compose_player_chapter_number">الفصل %1$d</string>

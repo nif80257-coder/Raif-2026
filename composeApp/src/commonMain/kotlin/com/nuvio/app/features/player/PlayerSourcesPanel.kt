@@ -16,6 +16,7 @@ import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamsUiState
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_close
+import nuvio.composeapp.generated.resources.compose_player_active_provider
 import nuvio.composeapp.generated.resources.compose_player_episode_code_full
 import nuvio.composeapp.generated.resources.compose_player_panel_sources
 import nuvio.composeapp.generated.resources.compose_player_playing
@@ -50,6 +51,10 @@ fun PlayerSourcesPanel(
         contentTitle
     }
 
+    val activeProviderName = streamsUiState.selectedFilter?.let { selected ->
+        streamsUiState.groups.firstOrNull { it.addonId == selected }?.addonName?.takeIf { it.isNotBlank() }
+    }
+
     PlayerSidePanel(
         visible = visible,
         onDismiss = onDismiss,
@@ -78,6 +83,17 @@ fun PlayerSourcesPanel(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+
+            if (activeProviderName != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = stringResource(Res.string.compose_player_active_provider, activeProviderName),
+                    color = tokens.colors.accent,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
 
             Spacer(Modifier.height(16.dp))
 
