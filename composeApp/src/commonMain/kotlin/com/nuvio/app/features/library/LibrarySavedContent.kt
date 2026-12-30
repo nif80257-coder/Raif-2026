@@ -3,15 +3,23 @@ package com.nuvio.app.features.library
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.i18n.localizedMediaTypeLabel
 import com.nuvio.app.core.poster.withCustomPosterUrl
@@ -25,6 +33,8 @@ import nuvio.composeapp.generated.resources.library_filter_all_types
 import nuvio.composeapp.generated.resources.library_filter_list
 import nuvio.composeapp.generated.resources.library_filter_sort
 import nuvio.composeapp.generated.resources.library_filter_type
+import nuvio.composeapp.generated.resources.library_hidden_titles_count
+import nuvio.composeapp.generated.resources.library_hide_watched
 import nuvio.composeapp.generated.resources.library_sort_added_asc
 import nuvio.composeapp.generated.resources.library_sort_added_desc
 import nuvio.composeapp.generated.resources.library_sort_title_asc
@@ -40,6 +50,9 @@ internal fun LibrarySavedControls(
     sourceMode: LibrarySourceMode,
     sortOption: LibrarySortOption,
     verticalProjection: LibraryVerticalProjection,
+    hideWatched: Boolean,
+    hiddenCount: Int,
+    onHideWatchedChanged: (Boolean) -> Unit,
     onSectionSelected: (String) -> Unit,
     onTypeSelected: (String?) -> Unit,
     onSortSelected: (LibrarySortOption) -> Unit,
@@ -47,61 +60,92 @@ internal fun LibrarySavedControls(
 ) {
     val sortOptions = availableLibrarySortOptions(sourceMode)
     val allTypesLabel = stringResource(Res.string.library_filter_all_types)
+    val hideWatchedLabel = stringResource(Res.string.library_hide_watched)
 
-    Row(
-        modifier = modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (layoutMode == LibraryLayoutMode.VERTICAL && sourceMode.isRemoteTrackingSource) {
-            val selectedSection = verticalProjection.availableSections
-                .firstOrNull { section -> section.type == verticalProjection.selectedSectionKey }
-            NuvioDropdownChip(
-                title = stringResource(Res.string.library_filter_list),
-                label = selectedSection?.let { section -> localizedLibrarySectionTitle(section.type, section.displayTitle) }.orEmpty(),
-                selectedKey = verticalProjection.selectedSectionKey,
-                options = verticalProjection.availableSections.map { section ->
-                    NuvioDropdownOption(key = section.type, label = localizedLibrarySectionTitle(section.type, section.displayTitle))
-                },
-                enabled = verticalProjection.availableSections.size > 1,
-                onSelected = { option -> onSectionSelected(option.key) },
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = hideWatchedLabel,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
             )
-        }
-
-        if (layoutMode == LibraryLayoutMode.VERTICAL) {
-            val typeOptions = buildList {
-                add(NuvioDropdownOption(key = "", label = allTypesLabel))
-                addAll(
-                    verticalProjection.availableTypes.map { type ->
-                        NuvioDropdownOption(key = type, label = localizedMediaTypeLabel(type))
-                    },
+            if (hideWatched) {
+                Text(
+                    text = stringResource(Res.string.library_hidden_titles_count, hiddenCount),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            NuvioDropdownChip(
-                title = stringResource(Res.string.library_filter_type),
-                label = verticalProjection.selectedType
-                    ?.let(::localizedMediaTypeLabel)
-                    ?: allTypesLabel,
-                selectedKey = verticalProjection.selectedType.orEmpty(),
-                options = typeOptions,
-                enabled = typeOptions.size > 1,
-                onSelected = { option -> onTypeSelected(option.key.ifBlank { null }) },
+            Switch(
+                checked = hideWatched,
+                onCheckedChange = onHideWatchedChanged,
+                modifier = Modifier.semantics { contentDescription = hideWatchedLabel },
             )
         }
 
-        NuvioDropdownChip(
-            title = stringResource(Res.string.library_filter_sort),
-            label = librarySortOptionLabel(sortOption),
-            selectedKey = sortOption.name,
-            options = sortOptions.map { option ->
-                NuvioDropdownOption(key = option.name, label = librarySortOptionLabel(option))
-            },
-            enabled = sortOptions.size > 1,
-            onSelected = { option ->
-                LibrarySortOption.entries
-                    .firstOrNull { it.name == option.key }
-                    ?.let(onSortSelected)
-            },
-        )
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (layoutMode == LibraryLayoutMode.VERTICAL && sourceMode.isRemoteTrackingSource) {
+                val selectedSection = verticalProjection.availableSections
+                    .firstOrNull { section -> section.type == verticalProjection.selectedSectionKey }
+                NuvioDropdownChip(
+                    title = stringResource(Res.string.library_filter_list),
+                    label = selectedSection?.let { section -> localizedLibrarySectionTitle(section.type, section.displayTitle) }.orEmpty(),
+                    selectedKey = verticalProjection.selectedSectionKey,
+                    options = verticalProjection.availableSections.map { section ->
+                        NuvioDropdownOption(key = section.type, label = localizedLibrarySectionTitle(section.type, section.displayTitle))
+                    },
+                    enabled = verticalProjection.availableSections.size > 1,
+                    onSelected = { option -> onSectionSelected(option.key) },
+                )
+            }
+
+            if (layoutMode == LibraryLayoutMode.VERTICAL) {
+                val typeOptions = buildList {
+                    add(NuvioDropdownOption(key = "", label = allTypesLabel))
+                    addAll(
+                        verticalProjection.availableTypes.map { type ->
+                            NuvioDropdownOption(key = type, label = localizedMediaTypeLabel(type))
+                        },
+                    )
+                }
+                NuvioDropdownChip(
+                    title = stringResource(Res.string.library_filter_type),
+                    label = verticalProjection.selectedType
+                        ?.let(::localizedMediaTypeLabel)
+                        ?: allTypesLabel,
+                    selectedKey = verticalProjection.selectedType.orEmpty(),
+                    options = typeOptions,
+                    enabled = typeOptions.size > 1,
+                    onSelected = { option -> onTypeSelected(option.key.ifBlank { null }) },
+                )
+            }
+
+            NuvioDropdownChip(
+                title = stringResource(Res.string.library_filter_sort),
+                label = librarySortOptionLabel(sortOption),
+                selectedKey = sortOption.name,
+                options = sortOptions.map { option ->
+                    NuvioDropdownOption(key = option.name, label = librarySortOptionLabel(option))
+                },
+                enabled = sortOptions.size > 1,
+                onSelected = { option ->
+                    LibrarySortOption.entries
+                        .firstOrNull { it.name == option.key }
+                        ?.let(onSortSelected)
+                },
+            )
+        }
     }
 }
 

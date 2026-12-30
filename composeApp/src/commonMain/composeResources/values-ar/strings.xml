@@ -2093,6 +2093,10 @@
     <string name="library_filter_list">اختر القائمة</string>
     <string name="library_filter_sort">ترتيب المكتبة</string>
     <string name="library_filter_type">اختر النوع</string>
+    <string name="library_hide_watched">إخفاء المُشاهد</string>
+    <string name="library_hidden_titles_count">%1$d عنوان مخفي</string>
+    <string name="library_all_watched_hidden_title">جميع العناوين مخفية</string>
+    <string name="library_all_watched_hidden_message">أوقف «إخفاء المُشاهد» لعرضها مجددًا.</string>
     <string name="library_layout_show_horizontal">إظهار رفوف أفقية</string>
     <string name="library_layout_show_vertical">إظهار شبكة عمودية</string>
     <string name="library_load_failed">تعذر تحميل المكتبة</string>
