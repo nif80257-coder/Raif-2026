@@ -18,6 +18,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Folder
@@ -304,6 +306,8 @@ fun DownloadsScreen(
             downloadsShowContent(
                 showId = selectedShowId.orEmpty(),
                 episodes = completedEpisodes,
+                watchedKeys = watchedUiState.watchedKeys,
+                fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                 onOpenDownload = onOpenDownload,
                 onDeleteDownload = { downloadPendingDeletionId = it },
             )
@@ -517,6 +521,8 @@ private fun LazyListScope.downloadsRootContent(
 private fun LazyListScope.downloadsShowContent(
     showId: String,
     episodes: List<DownloadItem>,
+    watchedKeys: Set<String>,
+    fullyWatchedSeriesKeys: Set<String>,
     onOpenDownload: (DownloadItem) -> Unit,
     onDeleteDownload: (String) -> Unit,
 ) {
@@ -570,6 +576,15 @@ private fun LazyListScope.downloadsShowContent(
         ) { item ->
             DownloadRow(
                 item = item,
+                isWatched = isWatchedDownload(
+                    type = item.parentMetaType,
+                    id = item.parentMetaId,
+                    seasonNumber = item.seasonNumber,
+                    episodeNumber = item.episodeNumber,
+                    watchedKeys = watchedKeys,
+                    fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                ),
+                onToggleWatched = { toggleDownloadedEpisodeWatched(item) },
                 onOpen = { onOpenDownload(item) },
                 onPause = { DownloadsRepository.pauseDownload(item.id) },
                 onResume = { DownloadsRepository.resumeDownload(item.id) },
@@ -590,6 +605,8 @@ private fun DownloadRow(
     onRetry: () -> Unit,
     onDelete: () -> Unit,
     onShare: () -> Unit,
+    isWatched: Boolean = false,
+    onToggleWatched: (() -> Unit)? = null,
 ) {
     val displayTitle = item.displayTitle()
     val displaySubtitle = downloadDisplaySubtitle(
@@ -647,6 +664,33 @@ private fun DownloadRow(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (
+                        item.status == DownloadStatus.Completed &&
+                        item.isEpisode &&
+                        onToggleWatched != null
+                    ) {
+                        IconButton(onClick = onToggleWatched) {
+                            Icon(
+                                imageVector = if (isWatched) {
+                                    Icons.Default.CheckCircle
+                                } else {
+                                    Icons.Default.CheckCircleOutline
+                                },
+                                contentDescription = stringResource(
+                                    if (isWatched) {
+                                        Res.string.episode_mark_unwatched
+                                    } else {
+                                        Res.string.episode_mark_watched
+                                    },
+                                ),
+                                tint = if (isWatched) {
+                                    MaterialTheme.nuvio.colors.accent
+                                } else {
+                                    MaterialTheme.nuvio.colors.textSecondary
+                                },
+                            )
+                        }
+                    }
                     when (item.status) {
                         DownloadStatus.Downloading -> {
                             IconButton(onClick = onPause) {
