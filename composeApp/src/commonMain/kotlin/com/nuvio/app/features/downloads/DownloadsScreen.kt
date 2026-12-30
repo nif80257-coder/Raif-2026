@@ -296,6 +296,8 @@ fun DownloadsScreen(
                 uiState = uiState.copy(items = filteredItems),
                 isSearching = searchActive,
                 sortOption = sortOption,
+                watchedKeys = watchedUiState.watchedKeys,
+                fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                 onOpenDownload = onOpenDownload,
                 onOpenShow = { showId, title ->
                     onNavigateToShow?.invoke(showId, title) ?: run { selectedShowId = showId }
@@ -378,6 +380,8 @@ private fun LazyListScope.downloadsRootContent(
     uiState: DownloadsUiState,
     isSearching: Boolean,
     sortOption: DownloadSortOption,
+    watchedKeys: Set<String>,
+    fullyWatchedSeriesKeys: Set<String>,
     onOpenDownload: (DownloadItem) -> Unit,
     onOpenShow: (showId: String, title: String) -> Unit,
     onDeleteDownload: (String) -> Unit,
@@ -429,6 +433,15 @@ private fun LazyListScope.downloadsRootContent(
         ) { item ->
             DownloadRow(
                 item = item,
+                isWatched = isWatchedDownload(
+                    type = item.parentMetaType,
+                    id = item.parentMetaId,
+                    seasonNumber = item.seasonNumber,
+                    episodeNumber = item.episodeNumber,
+                    watchedKeys = watchedKeys,
+                    fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                ),
+                onToggleWatched = { toggleDownloadedWatched(item) },
                 onOpen = { onOpenDownload(item) },
                 onPause = { DownloadsRepository.pauseDownload(item.id) },
                 onResume = { DownloadsRepository.resumeDownload(item.id) },
@@ -584,7 +597,7 @@ private fun LazyListScope.downloadsShowContent(
                     watchedKeys = watchedKeys,
                     fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                 ),
-                onToggleWatched = { toggleDownloadedEpisodeWatched(item) },
+                onToggleWatched = { toggleDownloadedWatched(item) },
                 onOpen = { onOpenDownload(item) },
                 onPause = { DownloadsRepository.pauseDownload(item.id) },
                 onResume = { DownloadsRepository.resumeDownload(item.id) },
@@ -666,7 +679,6 @@ private fun DownloadRow(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (
                         item.status == DownloadStatus.Completed &&
-                        item.isEpisode &&
                         onToggleWatched != null
                     ) {
                         IconButton(onClick = onToggleWatched) {
