@@ -2956,6 +2956,9 @@
     <string name="addons_filter_hide_adult_description">Leaves out every source whose manifest marks itself adult, on the home screen and in search.</string>
     <string name="addons_hidden_titles_count">Hidden titles: %1$d</string>
     <string name="addons_hidden_titles_clear">Show them again</string>
+    <string name="details_action_clear_progress">Clear watch progress</string>
+    <string name="details_clear_progress_confirm_title">Clear watch progress?</string>
+    <string name="details_clear_progress_confirm_message">The saved position for %1$s will be removed and every episode will be marked unwatched. Downloaded files stay on your device.</string>
     <string name="details_action_hide">Hide this title</string>
     <string name="addons_directory_section">Add-on directories</string>
     <string name="addons_directory_title">Browse add-ons</string>

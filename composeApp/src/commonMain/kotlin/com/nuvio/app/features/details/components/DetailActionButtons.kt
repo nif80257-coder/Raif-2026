@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CheckCircleOutline
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shuffle
@@ -50,6 +51,7 @@ import com.nuvio.app.core.ui.AppIconResource
 import com.nuvio.app.core.ui.appIconPainter
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_play
+import nuvio.composeapp.generated.resources.details_action_clear_progress
 import nuvio.composeapp.generated.resources.details_action_hide
 import nuvio.composeapp.generated.resources.details_action_share
 import nuvio.composeapp.generated.resources.details_actions_menu_label
@@ -265,6 +267,7 @@ fun DetailActions(
     onShareClick: (() -> Unit)? = null,
     onWatchPartyClick: (() -> Unit)? = null,
     onHideClick: (() -> Unit)? = null,
+    onClearProgressClick: (() -> Unit)? = null,
 ) {
     val shuffleAction = onShuffleClick?.let { onClick ->
         DetailSecondaryAction(
@@ -320,6 +323,15 @@ fun DetailActions(
                     DetailSecondaryAction(
                         label = stringResource(Res.string.details_action_hide),
                         icon = Icons.Default.VisibilityOff,
+                        onClick = onClick,
+                    ),
+                )
+            }
+            onClearProgressClick?.let { onClick ->
+                add(
+                    DetailSecondaryAction(
+                        label = stringResource(Res.string.details_action_clear_progress),
+                        icon = Icons.Default.DeleteSweep,
                         onClick = onClick,
                     ),
                 )

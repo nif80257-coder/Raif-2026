@@ -91,6 +91,7 @@ import com.nuvio.app.core.ui.LocalVerticalBarPadding
 import com.nuvio.app.core.ui.verticalBarWidth
 import com.nuvio.app.core.ui.NuvioCardDepthSurface
 import com.nuvio.app.core.ui.NuvioPosterZoomActionOverlay
+import com.nuvio.app.core.ui.NuvioStatusModal
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.ui.PosterZoomAnchor
 import com.nuvio.app.core.ui.PosterZoomAnchorHolder
@@ -263,6 +264,7 @@ fun MetaDetailsScreen(
     var selectedEpisodeZoomAnchor by remember(type, id) { mutableStateOf<PosterZoomAnchor?>(null) }
     val episodeOverlayHazeState = rememberHazeState()
     var selectedSeasonForActions by remember(type, id) { mutableStateOf<Int?>(null) }
+    var showClearProgressConfirm by remember(type, id) { mutableStateOf(false) }
     val commentsEnabled by remember {
         TraktCommentsSettings.ensureLoaded()
         TraktCommentsSettings.enabled
@@ -1241,6 +1243,9 @@ fun MetaDetailsScreen(
                                                             ContentFilterRepository.notifyChanged()
                                                             onBack()
                                                         },
+                                                        onClearProgressClick = {
+                                                            showClearProgressConfirm = true
+                                                        },
                                                     )
                                                 }
                                             } else {
@@ -1295,6 +1300,7 @@ fun MetaDetailsScreen(
                                     onSaveClick = toggleSaved,
                                     onSaveLongClick = openLibraryListPicker,
                                     onWatchedClick = toggleWatched,
+                                    onClearProgressClick = { showClearProgressConfirm = true },
                                     showManualPlayOption = showManualPlayOption,
                                     preferredEpisodeSeasonNumber = seriesAction?.seasonNumber,
                                     preferredEpisodeNumber = seriesAction?.episodeNumber,
@@ -1594,6 +1600,25 @@ fun MetaDetailsScreen(
                                         areCurrentlyWatched = false,
                                     )
                                 },
+                            )
+                        }
+
+                        if (showClearProgressConfirm) {
+                            NuvioStatusModal(
+                                title = stringResource(Res.string.details_clear_progress_confirm_title),
+                                message = stringResource(
+                                    Res.string.details_clear_progress_confirm_message,
+                                    meta.name,
+                                ),
+                                isVisible = true,
+                                destructive = true,
+                                confirmText = stringResource(Res.string.action_clear),
+                                dismissText = stringResource(Res.string.action_cancel),
+                                onConfirm = {
+                                    showClearProgressConfirm = false
+                                    WatchingActions.clearWatchProgressForTitle(meta)
+                                },
+                                onDismiss = { showClearProgressConfirm = false },
                             )
                         }
 
@@ -2049,6 +2074,7 @@ private fun LazyListScope.configuredMetaSectionItems(
     onSaveClick: () -> Unit,
     onSaveLongClick: (() -> Unit)?,
     onWatchedClick: () -> Unit,
+    onClearProgressClick: (() -> Unit)? = null,
     showManualPlayOption: Boolean,
     preferredEpisodeSeasonNumber: Int?,
     preferredEpisodeNumber: Int?,
@@ -2141,6 +2167,7 @@ private fun LazyListScope.configuredMetaSectionItems(
                     onSaveClick = onSaveClick,
                     onSaveLongClick = onSaveLongClick,
                     onWatchedClick = onWatchedClick,
+                    onClearProgressClick = onClearProgressClick,
                     showManualPlayOption = showManualPlayOption,
                     preferredEpisodeSeasonNumber = preferredEpisodeSeasonNumber,
                     preferredEpisodeNumber = preferredEpisodeNumber,
@@ -2396,6 +2423,7 @@ private fun ConfiguredMetaSections(
     onSaveClick: () -> Unit,
     onSaveLongClick: (() -> Unit)?,
     onWatchedClick: () -> Unit,
+    onClearProgressClick: (() -> Unit)? = null,
     showManualPlayOption: Boolean,
     preferredEpisodeSeasonNumber: Int?,
     preferredEpisodeNumber: Int?,
@@ -2488,6 +2516,7 @@ private fun ConfiguredMetaSections(
                             )
                             ContentFilterRepository.notifyChanged()
                         },
+                        onClearProgressClick = onClearProgressClick,
                         onWatchPartyClick = onWatchPartyClick?.let { openParty ->
                             {
                                 openParty(

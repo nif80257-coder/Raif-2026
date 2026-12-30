@@ -2922,6 +2922,9 @@
     <string name="addons_filter_hide_adult_description">يستبعد كل مصدر يعلن مانيفسته أنه للبالغين، من الرئيسية والبحث.</string>
     <string name="addons_hidden_titles_count">العناوين المخفية: %1$d</string>
     <string name="addons_hidden_titles_clear">أظهرها مرة أخرى</string>
+    <string name="details_action_clear_progress">مسح تقدم المشاهدة</string>
+    <string name="details_clear_progress_confirm_title">مسح تقدم المشاهدة؟</string>
+    <string name="details_clear_progress_confirm_message">ستُزال وضعية المشاهدة المحفوظة لـ %1$s وستُعلَّم جميع الحلقات كغير مشاهدة. تبقى الملفات المنزَّلة على جهازك.</string>
     <string name="details_action_hide">إخفاء هذا العنوان</string>
     <string name="addons_directory_section">دليل الإضافات</string>
     <string name="addons_directory_title">تصفّح الإضافات</string>

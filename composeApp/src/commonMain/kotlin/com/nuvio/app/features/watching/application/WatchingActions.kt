@@ -11,6 +11,8 @@ import com.nuvio.app.features.watched.releasedMainSeasonEpisodes
 import com.nuvio.app.features.watched.toEpisodeWatchedItem
 import com.nuvio.app.features.watched.toSeriesWatchedItem
 import com.nuvio.app.features.watched.toWatchedItem
+import com.nuvio.app.features.watched.watchedItemKey
+import com.nuvio.app.features.watched.watchedItemTypeAliases
 import com.nuvio.app.features.cloud.CloudLibraryContentType
 import com.nuvio.app.features.watchprogress.ContinueWatchingItem
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
@@ -158,6 +160,34 @@ object WatchingActions {
             episodes = episodes,
             areCurrentlyWatched = areCurrentlyWatched,
         )
+    }
+
+    /**
+     * Removes the title's saved position and marks every episode unwatched, leaving the
+     * downloaded files where they are.
+     */
+    fun clearWatchProgressForTitle(meta: MetaDetails) {
+        WatchedRepository.ensureLoaded()
+        WatchProgressRepository.ensureLoaded()
+        val aliases = watchedItemTypeAliases(meta.type)
+        val watchedItems = buildList {
+            add(meta.toSeriesWatchedItem())
+            meta.videos.forEach { video -> add(meta.toEpisodeWatchedItem(video)) }
+            addAll(
+                WatchedRepository.uiState.value.items.filter { item ->
+                    item.id == meta.id && item.type.trim().lowercase() in aliases
+                },
+            )
+        }.distinctBy { item ->
+            watchedItemKey(item.type, item.id, item.season, item.episode)
+        }
+        WatchedRepository.unmarkWatched(watchedItems)
+        WatchedRepository.updateFullyWatchedSeries(
+            id = meta.id,
+            type = meta.type,
+            isFullyWatched = false,
+        )
+        WatchProgressRepository.removeProgress(contentId = meta.id)
     }
 
     fun toggleSeasonWatched(
