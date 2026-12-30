@@ -109,6 +109,7 @@ internal fun PlayerScreenRuntime.partyBlocksControl(): Boolean {
 internal fun PlayerScreenRuntime.openPartyPanel() {
     if (PartyChat.unread.value > 0) showPartyChat = true
     showPartyPanel = true
+    showBookmarksPanel = false
     controlsActivityTick += 1
 }
 

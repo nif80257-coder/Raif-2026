@@ -27,6 +27,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Groups
@@ -125,6 +127,8 @@ internal fun PlayerControlsShell(
     onSubmitIntroClick: (() -> Unit)? = null,
     onSwitchEngineClick: (() -> Unit)? = null,
     onStreamInfoClick: () -> Unit = {},
+    onAddBookmarkClick: (() -> Unit)? = null,
+    onBookmarksClick: (() -> Unit)? = null,
     onSleepTimerClick: (() -> Unit)? = null,
     sleepTimerRemainingMs: Long? = null,
     parentalWarnings: List<ParentalWarning> = emptyList(),
@@ -173,6 +177,8 @@ internal fun PlayerControlsShell(
             onOpenInExternalPlayer = onOpenInExternalPlayer,
             onStreamInfoClick = onStreamInfoClick,
             onSubmitIntroClick = onSubmitIntroClick,
+            onAddBookmarkClick = onAddBookmarkClick,
+            onBookmarksClick = onBookmarksClick,
             onSwitchEngineClick = onSwitchEngineClick,
             gestureController = gestureController,
             dimmed = !showPlaybackControls,
@@ -322,6 +328,8 @@ internal fun PlayerControlsShell(
                     onEpisodesClick = onEpisodesClick,
                     chapters = chapters,
                     onChaptersClick = onChaptersClick,
+                    onAddBookmarkClick = onAddBookmarkClick,
+                    onBookmarksClick = onBookmarksClick,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
@@ -379,6 +387,8 @@ internal fun PlayerControlsShell(
                         onOpenInExternalPlayer = onOpenInExternalPlayer,
                         onStreamInfoClick = onStreamInfoClick,
                         onSubmitIntroClick = onSubmitIntroClick,
+                        onAddBookmarkClick = onAddBookmarkClick,
+                        onBookmarksClick = onBookmarksClick,
                         onSleepTimerClick = onSleepTimerClick,
                         sleepTimerRemainingMs = sleepTimerRemainingMs,
                         onInteraction = onInteraction,
@@ -699,6 +709,8 @@ private fun ProgressControls(
     onEpisodesClick: (() -> Unit)? = null,
     chapters: List<PlayerChapter> = emptyList(),
     onChaptersClick: (() -> Unit)? = null,
+    onAddBookmarkClick: (() -> Unit)? = null,
+    onBookmarksClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val aspectRatioPainter = appIconPainter(AppIconResource.PlayerAspectRatio)
@@ -759,6 +771,20 @@ private fun ProgressControls(
                         painter = audioPainter,
                         onClick = onAudioClick,
                     )
+                    if (onAddBookmarkClick != null) {
+                        PlayerActionPillButton(
+                            label = stringResource(Res.string.player_bookmarks_add_action),
+                            icon = Icons.Rounded.BookmarkAdd,
+                            onClick = onAddBookmarkClick,
+                        )
+                    }
+                    if (onBookmarksClick != null) {
+                        PlayerActionPillButton(
+                            label = stringResource(Res.string.player_bookmarks_title),
+                            icon = Icons.Rounded.Bookmarks,
+                            onClick = onBookmarksClick,
+                        )
+                    }
                     if (onChaptersClick != null) {
                         PlayerActionPillButton(
                             label = stringResource(Res.string.compose_player_chapters),

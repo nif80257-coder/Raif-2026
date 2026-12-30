@@ -12,6 +12,7 @@ import com.nuvio.app.features.addons.AddonsUiState
 import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.player.PlayerBookmarkRepository
 import com.nuvio.app.features.player.PlayerPlaybackSnapshot
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.servers.ServerItemRef
@@ -1260,6 +1261,7 @@ object WatchProgressRepository {
                 entry.videoId in videoIds &&
                     (parentMetaId == null || entry.parentMetaId == parentMetaId)
             }
+            removeBookmarksForClearedProgress(entriesToRemove)
             val locallyRemovedEntries = removeStoredLocalEntries(entriesToRemove)
             provider.applyOptimisticRemoval(entriesToRemove)
             if (locallyRemovedEntries.isNotEmpty()) persist()
@@ -1276,6 +1278,7 @@ object WatchProgressRepository {
             videoIds = videoIds,
             parentMetaId = parentMetaId,
         )
+        removeBookmarksForClearedProgress(removedEntries)
         if (removedEntries.isNotEmpty()) {
             queueProgressDeletes(removedEntries)
             publish()
@@ -1292,6 +1295,12 @@ object WatchProgressRepository {
         ensureLoaded()
         val normalizedContentId = contentId.trim()
         if (normalizedContentId.isBlank()) return
+        PlayerBookmarkRepository.removeForProgressScope(
+            profileId = currentProfileId,
+            contentId = normalizedContentId,
+            seasonNumber = seasonNumber,
+            episodeNumber = episodeNumber,
+        )
 
         val entriesToRemove = currentEntries().filter { entry ->
             if (entry.parentMetaId != normalizedContentId) {
@@ -1925,6 +1934,22 @@ object WatchProgressRepository {
             dirtyProgressKeys -= progressKey
             entriesByProgressKey.remove(progressKey)
         }
+
+    private fun removeBookmarksForClearedProgress(entries: Collection<WatchProgressEntry>) {
+        if (entries.isEmpty()) return
+        val profileId = currentProfileId
+        entries
+            .map { entry -> Triple(entry.parentMetaId, entry.seasonNumber, entry.episodeNumber) }
+            .distinct()
+            .forEach { (parentMetaId, seasonNumber, episodeNumber) ->
+                PlayerBookmarkRepository.removeForProgressScope(
+                    profileId = profileId,
+                    contentId = parentMetaId,
+                    seasonNumber = seasonNumber,
+                    episodeNumber = episodeNumber,
+                )
+            }
+    }
 
     private fun removeLocalEntriesForVideoIds(
         videoIds: Collection<String>,

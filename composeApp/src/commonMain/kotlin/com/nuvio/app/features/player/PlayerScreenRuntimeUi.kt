@@ -465,6 +465,8 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                 null
             },
             onStreamInfoClick = { openStreamInfo() },
+            onAddBookmarkClick = { requestAddBookmark(displayedPositionMs) },
+            onBookmarksClick = { openBookmarksPanel() },
             onSleepTimerClick = { openSleepTimerModal() },
             sleepTimerRemainingMs = sleepTimerRemainingMs,
             parentalWarnings = parentalWarnings,
@@ -638,6 +640,37 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
             controlsVisible = true
         },
     )
+    val allBookmarks by remember(profileId) {
+        PlayerBookmarkRepository.bookmarksFlow(profileId)
+    }.collectAsStateWithLifecycle()
+    val playbackBookmarks = remember(
+        allBookmarks,
+        parentMetaId,
+        activeSeasonNumber,
+        activeEpisodeNumber,
+    ) {
+        filterPlayerBookmarks(
+            bookmarks = allBookmarks,
+            contentId = parentMetaId,
+            seasonNumber = activeSeasonNumber,
+            episodeNumber = activeEpisodeNumber,
+        )
+    }
+    PlayerBookmarksPanel(
+        visible = showBookmarksPanel,
+        bookmarks = playbackBookmarks,
+        onAddBookmark = { requestAddBookmark(displayedPositionMs) },
+        onBookmarkSelected = { bookmark -> seekToBookmark(bookmark) },
+        onBookmarkDeleted = { bookmarkId -> deleteBookmark(bookmarkId) },
+        onDismiss = { dismissBookmarksPanel() },
+    )
+    bookmarkDialogPositionMs?.let { positionMs ->
+        PlayerAddBookmarkDialog(
+            positionMs = positionMs,
+            onSave = { label -> saveBookmarkAtPendingPosition(label) },
+            onDismiss = { dismissAddBookmarkDialog() },
+        )
+    }
     PlayerScreenModalHosts(
         pendingP2pSwitch = pendingP2pSwitch,
         onPendingP2pSwitchChanged = { pendingP2pSwitch = it },

@@ -20,6 +20,7 @@ internal fun PlayerScreenRuntime.openChaptersPanel() {
     showChaptersPanel = true
     showSourcesPanel = false
     showEpisodesPanel = false
+    showBookmarksPanel = false
     controlsVisible = false
 }
 

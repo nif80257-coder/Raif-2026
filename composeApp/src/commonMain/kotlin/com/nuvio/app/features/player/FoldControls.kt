@@ -132,6 +132,8 @@ internal fun FoldControls(
     onOpenInExternalPlayer: (() -> Unit)?,
     onStreamInfoClick: () -> Unit,
     onSubmitIntroClick: (() -> Unit)?,
+    onAddBookmarkClick: (() -> Unit)? = null,
+    onBookmarksClick: (() -> Unit)? = null,
     onSwitchEngineClick: (() -> Unit)?,
     gestureController: PlayerGestureController?,
     dimmed: Boolean,
@@ -160,6 +162,8 @@ internal fun FoldControls(
         onOpenInExternalPlayer = onOpenInExternalPlayer,
         onStreamInfoClick = onStreamInfoClick,
         onSubmitIntroClick = onSubmitIntroClick,
+        onAddBookmarkClick = onAddBookmarkClick,
+        onBookmarksClick = onBookmarksClick,
     ) + listOfNotNull(
         onSwitchEngineClick?.let {
             PlayerControlAction(

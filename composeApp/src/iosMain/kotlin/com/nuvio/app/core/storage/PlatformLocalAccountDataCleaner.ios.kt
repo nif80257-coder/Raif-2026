@@ -56,6 +56,7 @@ internal actual object PlatformLocalAccountDataCleaner {
         "p2p_enabled",
         "downloads_notify_on_complete",
         "downloads_sort_order",
+        "player_bookmarks_payload",
         "enable_upload",
         "hide_torrent_stats",
         "mdblist_enabled",

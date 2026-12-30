@@ -2519,6 +2519,17 @@
     <string name="player_source_not_working">لا يعمل</string>
     <string name="player_source_not_working_recorded">تم تسجيل أن المصدر لا يعمل. جارٍ تجربة المصدر التالي.</string>
     <string name="player_source_not_working_no_alternative">تم تسجيل أن المصدر لا يعمل. لا يوجد مصدر آخر لتجربته.</string>
+    <string name="player_bookmarks_title">العلامات المرجعية</string>
+    <string name="player_bookmarks_panel_title">العلامات المرجعية (%1$d)</string>
+    <string name="player_bookmarks_add_action">أضف علامة</string>
+    <string name="player_bookmarks_added_at">أُضيفت علامة عند %1$s</string>
+    <string name="player_bookmarks_dialog_title">أضف علامة عند %1$s</string>
+    <string name="player_bookmarks_label_placeholder">تسمية قصيرة اختيارية</string>
+    <string name="player_bookmarks_empty">لا توجد علامات بعد.</string>
+    <string name="player_bookmarks_empty_hint">اضغط زر العلامة أثناء المشاهدة لتسجيل لحظة.</string>
+    <string name="player_bookmarks_delete">احذف العلامة</string>
+    <string name="player_bookmarks_delete_confirm_title">حذف العلامة؟</string>
+    <string name="player_bookmarks_delete_confirm_message">ستُزال هذه العلامة من هذا العنوان.</string>
     <string name="person_detail_born">الميلاد</string>
     <string name="person_detail_place_of_birth">مكان الميلاد</string>
     <string name="person_detail_credits">طاقم العمل</string>
